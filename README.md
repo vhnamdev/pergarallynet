@@ -93,7 +93,7 @@ tools/figures/                script for the architecture and gains figures
 docs/                         figures and videos used in this README
 ```
 
-Several modules in `perga64/` (footprint filters, DAgger and geometry-loss studies, stress tests) belong to the development history that led to the final model. They are kept so that each step can be reproduced; see [`perga64/README.md`](perga64/README.md).
+Several modules in `perga64/` (footprint filters, DAgger and geometry-loss studies, stress tests) belong to the development history that led to the final model. They are kept so that each step can be reproduced. Every module starts with a docstring that explains what it does.
 
 ## Installation
 
