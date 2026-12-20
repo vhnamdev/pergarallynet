@@ -1,0 +1,9 @@
+teacher demos 384 338 10s
+bridge bc final loss 0.00645 53s
+control bc final loss 0.0082 96s
+round 1 bridge learner reunited 169 192
+round 1 control learner reunited 168 192
+round 1 done 150s
+round 2 bridge learner reunited 168 192
+round 2 control learner reunited 164 192
+round 2 done 217s

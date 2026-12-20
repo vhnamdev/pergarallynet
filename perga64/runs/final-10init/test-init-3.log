@@ -1,0 +1,14 @@
+ideal 3 196s
+ideal 9 258s
+delay 3 220s
+delay 9 283s
+outliers 3 248s
+outliers 9 309s
+ge_loss 3 225s
+ge_loss 9 284s
+drift_50 3 230s
+drift_50 9 291s
+all 3 298s
+all 9 353s
+ideal 3 1075s
+Terminated

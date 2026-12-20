@@ -1,0 +1,1 @@
+{"val_mean_err_m": 1.1934773921966553, "train": 122568, "val": 20307, "factors": ["ideal", "delay", "outliers", "ge_loss"], "seconds": 84.6}

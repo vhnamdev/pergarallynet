@@ -1,0 +1,16 @@
+{
+  "seed": 6,
+  "feature_count": 20,
+  "teacher": "kf_cv",
+  "train_factors": [
+    "ideal",
+    "delay",
+    "outliers",
+    "ge_loss"
+  ],
+  "teacher_train": {
+    "episodes": 384,
+    "reunited": 336
+  },
+  "seconds": 213.2
+}

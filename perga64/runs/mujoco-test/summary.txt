@@ -1,0 +1,51 @@
+cell                   kf_cv             imm             rkf           final          oracle
+ideal/3m        98.50  33.0s    98.61  33.7s    98.87  32.2s    98.91  32.3s   100.00  22.4s
+ideal/9m        97.56  45.0s    97.17  45.5s    97.93  44.2s    98.28  44.2s   100.00  38.1s
+delay/3m        96.78  37.6s    96.72  38.3s    96.72  36.9s    96.81  37.0s   100.00  22.4s
+delay/9m        95.33  48.3s    94.67  49.2s    95.94  47.4s    96.28  47.3s   100.00  38.1s
+outliers/3m     93.50  37.3s    90.89  38.2s    94.59  36.1s    96.02  35.7s   100.00  22.4s
+outliers/9m     91.17  48.5s    88.06  50.0s    93.02  47.4s    95.67  46.3s   100.00  38.1s
+ge_loss/3m      93.33  39.3s    88.67  41.0s    94.37  38.5s    94.37  38.6s   100.00  22.4s
+ge_loss/9m      85.33  52.2s    82.67  53.3s    88.15  51.6s    88.22  51.6s   100.00  38.1s
+all/3m          73.78  45.6s    70.00  47.5s    75.33  44.7s    72.67  46.0s    96.00  24.3s
+all/9m          59.33  56.5s    58.44  57.6s    62.30  55.0s    63.33  54.8s    64.67  47.7s
+final vs kf_cv ideal/3m: +0.41 [+0.11,+0.74] p_holm=0.022 dt=-0.79 [-1.07,-0.47]
+final vs imm ideal/3m: +0.30 [-0.35,+1.06] p_holm=0.757 dt=-1.41 [-1.90,-0.89]
+rkf vs kf_cv ideal/3m: +0.37 [+0.07,+0.69] p_holm=0.058 dt=-0.85 [-1.12,-0.56]
+final vs rkf ideal/3m: +0.04 [-0.22,+0.28] p_holm=1.000 dt=+0.06 [-0.22,+0.34]
+final vs kf_cv ideal/9m: +0.72 [-0.22,+1.94] p_holm=0.447 dt=-0.86 [-1.41,-0.28]
+final vs imm ideal/9m: +1.11 [-0.54,+3.00] p_holm=0.560 dt=-1.36 [-2.24,-0.52]
+rkf vs kf_cv ideal/9m: +0.37 [-0.15,+0.89] p_holm=0.364 dt=-0.85 [-1.45,-0.27]
+final vs rkf ideal/9m: +0.35 [-0.59,+1.54] p_holm=1.000 dt=-0.01 [-0.33,+0.33]
+final vs kf_cv delay/3m: +0.04 [-0.50,+0.67] p_holm=0.991 dt=-0.65 [-1.05,-0.26]
+final vs imm delay/3m: +0.09 [-0.98,+1.56] p_holm=0.757 dt=-1.32 [-2.13,-0.59]
+rkf vs kf_cv delay/3m: -0.06 [-0.52,+0.37] p_holm=0.614 dt=-0.70 [-1.07,-0.34]
+final vs rkf delay/3m: +0.09 [-0.28,+0.56] p_holm=1.000 dt=+0.05 [-0.17,+0.33]
+final vs kf_cv delay/9m: +0.94 [-0.82,+3.11] p_holm=0.550 dt=-1.05 [-1.63,-0.43]
+final vs imm delay/9m: +1.61 [-0.74,+5.07] p_holm=0.757 dt=-1.91 [-2.75,-1.18]
+rkf vs kf_cv delay/9m: +0.61 [-0.93,+2.37] p_holm=0.556 dt=-0.89 [-1.42,-0.35]
+final vs rkf delay/9m: +0.33 [-0.35,+1.07] p_holm=1.000 dt=-0.15 [-0.50,+0.22]
+final vs kf_cv outliers/3m: +2.52 [+1.15,+4.11] p_holm=0.002 dt=-1.58 [-2.44,-0.83]
+final vs imm outliers/3m: +5.13 [+2.39,+8.44] p_holm=0.002 dt=-2.49 [-3.47,-1.54]
+rkf vs kf_cv outliers/3m: +1.09 [+0.44,+1.81] p_holm=0.002 dt=-1.18 [-1.60,-0.83]
+final vs rkf outliers/3m: +1.43 [+0.30,+2.81] p_holm=0.050 dt=-0.40 [-1.01,+0.12]
+final vs kf_cv outliers/9m: +4.50 [+1.41,+8.56] p_holm=0.002 dt=-2.15 [-3.63,-1.15]
+final vs imm outliers/9m: +7.61 [+3.26,+12.85] p_holm=0.002 dt=-3.71 [-5.27,-2.48]
+rkf vs kf_cv outliers/9m: +1.85 [+0.63,+3.28] p_holm=0.009 dt=-1.03 [-1.69,-0.45]
+final vs rkf outliers/9m: +2.65 [+0.26,+6.28] p_holm=0.090 dt=-1.12 [-2.59,-0.13]
+final vs kf_cv ge_loss/3m: +1.04 [-0.37,+2.74] p_holm=0.447 dt=-0.73 [-1.29,-0.15]
+final vs imm ge_loss/3m: +5.70 [+1.93,+10.37] p_holm=0.002 dt=-2.39 [-4.09,-0.85]
+rkf vs kf_cv ge_loss/3m: +1.04 [-0.15,+2.59] p_holm=0.364 dt=-0.78 [-1.22,-0.34]
+final vs rkf ge_loss/3m: -0.00 [-0.89,+0.81] p_holm=1.000 dt=+0.06 [-0.36,+0.58]
+final vs kf_cv ge_loss/9m: +2.89 [-0.00,+6.44] p_holm=0.220 dt=-0.67 [-1.28,-0.03]
+final vs imm ge_loss/9m: +5.56 [+1.41,+9.78] p_holm=0.009 dt=-1.69 [-2.93,-0.61]
+rkf vs kf_cv ge_loss/9m: +2.81 [+0.30,+5.85] p_holm=0.089 dt=-0.62 [-1.23,-0.09]
+final vs rkf ge_loss/9m: +0.07 [-1.63,+1.85] p_holm=1.000 dt=-0.04 [-0.36,+0.29]
+final vs kf_cv all/3m: -1.11 [-7.26,+3.78] p_holm=0.991 dt=+0.34 [-1.83,+3.12]
+final vs imm all/3m: +2.67 [-4.74,+12.30] p_holm=0.757 dt=-1.52 [-5.68,+1.87]
+rkf vs kf_cv all/3m: +1.56 [-2.22,+4.96] p_holm=0.556 dt=-0.92 [-2.04,+0.23]
+final vs rkf all/3m: -2.67 [-6.81,+0.44] p_holm=1.000 dt=+1.26 [-0.21,+3.25]
+final vs kf_cv all/9m: +4.00 [-0.45,+9.11] p_holm=0.258 dt=-1.67 [-3.23,-0.23]
+final vs imm all/9m: +4.89 [+0.22,+9.56] p_holm=0.123 dt=-2.74 [-3.95,-1.53]
+rkf vs kf_cv all/9m: +2.96 [-0.67,+6.89] p_holm=0.364 dt=-1.46 [-2.65,-0.35]
+final vs rkf all/9m: +1.04 [-1.19,+3.63] p_holm=1.000 dt=-0.21 [-1.03,+0.53]

@@ -1,0 +1,39 @@
+# Python environments
+venv/
+.venv/
+.venv-*/
+env/
+ENV/
+*.egg-info/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Experiment runs: only the locked final run and the MuJoCo summary are tracked.
+perga64/runs/*
+!perga64/runs/final-10init/
+!perga64/runs/mujoco-test/
+perga64/runs/final-10init/test/
+perga64/runs/mujoco-test/*
+!perga64/runs/mujoco-test/summary.*
+
+# Datasets, raw traces and generated outputs
+data/
+dataset/
+datasets/
+*.pkl
+*.npz
+output/
+video/mujoco/
+video/mujoco-real/
+video/presentation/
+docs/figures/*.svg
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

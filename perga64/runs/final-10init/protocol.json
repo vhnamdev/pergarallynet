@@ -1,0 +1,63 @@
+{
+ "locked_at_utc": "2026-12-19T07:42:34",
+ "model": "PargaRallyNet-R: 64-layer bilateral GRU policies retrained with KF-CV teacher + 6 Kalman features under ideal/delay/outliers/ge_loss (train_kf.py), selector/intercept forecast = NIS-gated (chi2 9.21, window 3, no gap trigger) Kalman-residual learned forecaster; network features from KF-CV",
+ "env": {
+  "PERGA_RKF_LEAD": "gated",
+  "PERGA_RKF_FEAT": "kf_cv",
+  "PERGA_GATE_NIS": "9.21",
+  "PERGA_GATE_GAP_S": "1000"
+ },
+ "inits": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
+ ],
+ "init_pairing": "policy seed i with forecaster seed i",
+ "test_seeds": [
+  6000,
+  6030
+ ],
+ "test_seeds_note": "never used for training, tuning or diagnostics",
+ "paths": "15 feasible (fast_straight excluded)",
+ "offsets_m": [
+  3,
+  9
+ ],
+ "factors": [
+  "ideal",
+  "delay",
+  "outliers",
+  "ge_loss",
+  "drift_50",
+  "all"
+ ],
+ "baselines": [
+  "velocity_2",
+  "kf_cv",
+  "imm",
+  "pn",
+  "oracle"
+ ],
+ "ablation_same_inits": "rkf (no learned forecaster)",
+ "primary": "paired difference in reunion rate vs kf_cv per factor and offset; bootstrap over episode seeds x inits (10k); non-inferiority margin -0.5 pp; Holm across factor x offset for superiority",
+ "secondary": "mean time to reunion with timeouts counted as 75 s",
+ "code_sha256_16": {
+  "baselines.py": "e40b912083452e4d",
+  "evaluate_realism.py": "23f2c54a2fc43b3a",
+  "learned_forecast.py": "d6413268f3e601ba",
+  "train_kf.py": "dadcd31eb656dc3d",
+  "realism.py": "a9553656cb6667f0",
+  "evaluate_kf_gate.py": "b542ddf93ec6ae3e",
+  "evaluate_gate.py": "e4e594e87a333b9b"
+ },
+ "amendments": [
+  "2026-12-19 10:00 UTC: evaluate_realism.py torch thread count made configurable (default 1) to stop CPU oversubscription; results are deterministic and unaffected. No outcome had been inspected."
+ ]
+}
