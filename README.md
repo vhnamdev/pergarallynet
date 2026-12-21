@@ -276,6 +276,19 @@ no MAVLink packets and needs an incoming stream already configured.
 Verify message availability, pose age, and frame directions on the actual
 vehicle before using the output for an experiment.
 
+```bash
+python -m perga64.mavlink_pose --mavlink udpin:127.0.0.1:14610 --system-id 5 \
+  --latitude 35.0 --longitude 128.0 --check --duration 10
+```
+
+Run this check before starting the pose publisher on that UDP endpoint. It
+reports the four message counts for the chosen autopilot, samples from
+other IDs, and whether the stream produced a fresh pose. A stream can
+deliver position and attitude while missing `SYSTEM_TIME`. PX4 v1.17
+includes `SYSTEM_TIME` in its Onboard stream profile.
+[PX4 MAVLink profiles](https://docs.px4.io/v1.17/en/peripherals/mavlink_peripherals) ·
+[PX4 v1.17.0 stream defaults](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/mavlink/mavlink_main.cpp#L1474)
+
 ### Optional R5 adapter for a PX4 v1.17 differential rover
 
 The local command file is opt-in. Use a new run ID per experiment and pass

@@ -1,6 +1,8 @@
 """Publish a shared ENU pose snapshot from a read-only MAVLink stream."""
 
 import argparse
+import json
+from collections import Counter
 from dataclasses import dataclass
 from math import cos, isfinite, pi, radians, sin, sqrt
 from pathlib import Path
@@ -66,9 +68,9 @@ class PoseDecoder:
         self._position = None
         self._attitude = None
 
-    def ingest(self, message, received_ns: int) -> None:
+    def ingest(self, message, received_ns: int) -> bool:
         if (message.get_srcSystem(), message.get_srcComponent()) != self.endpoint:
-            return
+            return False
         kind = message.get_type()
         if kind == "SYSTEM_TIME":
             self._update_clock(message, received_ns)
@@ -80,6 +82,7 @@ class PoseDecoder:
         elif kind == "ATTITUDE":
             if self._attitude is None or message.time_boot_ms >= self._attitude.time_boot_ms:
                 self._attitude = message
+        return True
 
     def _update_clock(self, message, received_ns: int) -> None:
         emitted_ns = message.time_unix_usec * 1_000
@@ -129,15 +132,44 @@ class PoseDecoder:
         }
 
 
+def telemetry(connection, duration_s: float | None):
+    stop_at = None if duration_s is None else monotonic() + duration_s
+    while stop_at is None or monotonic() < stop_at:
+        message = connection.recv_match(type=MAVLINK_TYPES, blocking=True, timeout=0.05)
+        yield message, time_ns()
+
+
+def check_stream(connection, decoder: PoseDecoder, duration_s: float) -> dict:
+    """Observe whether the configured read-only input can produce usable pose samples."""
+    received = Counter()
+    valid_ticks = set()
+    latest = None
+    ignored = 0
+    for message, now_ns in telemetry(connection, duration_s):
+        if message is not None:
+            if decoder.ingest(message, now_ns):
+                received[message.get_type()] += 1
+            else:
+                ignored += 1
+        latest = decoder.snapshot(now_ns)
+        if latest is not None:
+            valid_ticks.add(latest["tick"])
+    return {
+        "system_id": decoder.endpoint[0], "component_id": decoder.endpoint[1],
+        "frame_id": decoder.frame.frame_id, "seconds": duration_s,
+        "received_messages": {kind: received[kind] for kind in MAVLINK_TYPES},
+        "ignored_other_endpoints": ignored,
+        "missing_messages": [kind for kind in MAVLINK_TYPES if not received[kind]],
+        "valid_pose_ticks": len(valid_ticks), "valid_at_end": latest is not None,
+    }
+
+
 def publish(connection, decoder: PoseDecoder, output: Path, duration_s: float | None) -> None:
     unavailable = {"frame_id": decoder.frame.frame_id, "valid": False}
     previous = None
-    stop_at = None if duration_s is None else monotonic() + duration_s
     write_snapshot(output, unavailable)
     try:
-        while stop_at is None or monotonic() < stop_at:
-            message = connection.recv_match(type=MAVLINK_TYPES, blocking=True, timeout=0.05)
-            now_ns = time_ns()
+        for message, now_ns in telemetry(connection, duration_s):
             if message is not None:
                 decoder.ingest(message, now_ns)
             current = decoder.snapshot(now_ns)
@@ -158,7 +190,9 @@ def main():
     parser.add_argument("--component-id", type=int, default=1)
     parser.add_argument("--latitude", required=True, type=float, help="Shared ENU origin latitude in degrees")
     parser.add_argument("--longitude", required=True, type=float, help="Shared ENU origin longitude in degrees")
-    parser.add_argument("--output", required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", type=Path)
+    mode.add_argument("--check", action="store_true", help="Report observed messages and usable poses without writing a file")
     parser.add_argument("--duration", type=float)
     args = parser.parse_args()
     if not all(1 <= ident <= 255 for ident in (args.system_id, args.component_id)):
@@ -176,10 +210,17 @@ def main():
     except ImportError:
         parser.error("install pymavlink to receive MAVLink telemetry")
     connection = mavutil.mavlink_connection(args.mavlink)
-    print(f"Listening for system {args.system_id}, component {args.component_id}; frame {frame.frame_id}",
-          flush=True)
+    decoder = PoseDecoder(frame, args.system_id, args.component_id)
     try:
-        publish(connection, PoseDecoder(frame, args.system_id, args.component_id), args.output, args.duration)
+        if args.check:
+            report = check_stream(connection, decoder, args.duration or 10.0)
+            print(json.dumps(report, indent=2))
+            if not report["valid_pose_ticks"] or not report["valid_at_end"]:
+                raise SystemExit(1)
+        else:
+            print(f"Listening for system {args.system_id}, component {args.component_id}; frame {frame.frame_id}",
+                  flush=True)
+            publish(connection, decoder, args.output, args.duration)
     except KeyboardInterrupt:
         pass
     finally:

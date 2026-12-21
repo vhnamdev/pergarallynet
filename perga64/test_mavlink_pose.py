@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from .mavlink_pose import MAX_POSE_AGE_NS, EnuFrame, PoseDecoder, publish
+from .mavlink_pose import MAX_POSE_AGE_NS, EnuFrame, PoseDecoder, check_stream, publish
 from .pose_feed import TICK_NS, read_pose, write_snapshot
 
 
@@ -89,3 +89,17 @@ class MavlinkPoseTests(unittest.TestCase):
             publish(connection, self.decoder, Path("pose.json"), 0.4)
         invalid = {"frame_id": self.frame.frame_id, "valid": False}
         self.assertEqual([call.args[1] for call in write.call_args_list], [invalid, pose, invalid, invalid])
+
+    def test_stream_check_reports_missing_clock_separately_from_wrong_endpoint(self):
+        packets = [
+            message("SYSTEM_TIME", system=4, time_boot_ms=1_000, time_unix_usec=NOW // 1_000),
+            message("GPS_RAW_INT", fix_type=3),
+            message("GLOBAL_POSITION_INT", time_boot_ms=1_000, lat=0, lon=0),
+            message("ATTITUDE", time_boot_ms=1_000, yaw=0.0, yawspeed=0.25),
+        ]
+        with patch("perga64.mavlink_pose.telemetry", return_value=[(packet, NOW) for packet in packets]):
+            result = check_stream(Mock(), self.decoder, 2.0)
+        self.assertEqual(result["missing_messages"], ["SYSTEM_TIME"])
+        self.assertEqual(result["ignored_other_endpoints"], 1)
+        self.assertEqual(result["valid_pose_ticks"], 0)
+        self.assertFalse(result["valid_at_end"])
