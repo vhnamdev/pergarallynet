@@ -53,12 +53,23 @@ def send(peer, roster, destination, packet, tick, log):
         log(tick, "send_error", peer=destination, error=str(error))
 
 
+def log_pose(log, tick, reading, previous_tick):
+    if reading is None or (previous_tick is not None and reading.tick <= previous_tick):
+        return previous_tick
+    pose = reading.pose
+    log(tick, "pose_sample", measurement_tick=reading.tick, x_m=pose.x_m, y_m=pose.y_m,
+        heading_rad=pose.heading_rad, yaw_rate_rad_s=reading.yaw_rate_rad_s)
+    return reading.tick
+
+
 def run_source(peer, roster, vehicle_id, pose_path, frame_id, duration, log):
     publisher = None
     last_request_id = 0
     lease_end = 0
+    last_pose_tick = None
     for tick, deadline in cycles(duration):
         reading = read_pose(pose_path, frame_id, tick)
+        last_pose_tick = log_pose(log, tick, reading, last_pose_tick)
         if publisher is not None and tick >= lease_end:
             log(tick, "publisher_lease_expired", request_id=last_request_id)
             publisher = None
@@ -97,6 +108,7 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
     election = SourceElection(FOLLOWER, MISSION_ROVERS, Random(seed), first_round_id=time_ns())
     previous_source = receiver = last_measurement = latest_mark = active_tick = None
     next_discovery = next_keepalive = 0
+    last_pose_tick = None
     for tick, deadline in cycles(duration):
         if receiver is None and election.probe is None and tick >= next_discovery:
             probe = election.begin()
@@ -116,7 +128,8 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
                     log(tick, "wrong_frame", source=packet.session.leader_id)
                     continue
                 event, mark = receiver.on_beacon(packet, tick)
-                log(tick, event, source=packet.session.leader_id, measurement_tick=packet.footprint.tick)
+                log(tick, event, source=packet.session.leader_id, measurement_tick=packet.footprint.tick,
+                    x_m=packet.footprint.x_m, y_m=packet.footprint.y_m)
                 if mark is not None:
                     marks.append(mark)
                     if last_measurement is None or mark.tick > last_measurement:
@@ -130,6 +143,8 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             else:
                 receiver = RejoinReceiver(session, start_tick=tick)
                 log(tick, "source_selected", source=session.leader_id, request_id=session.request_id)
+        reading = read_pose(pose_path, frame_id, tick)
+        last_pose_tick = log_pose(log, tick, reading, last_pose_tick)
         if receiver is None:
             if command_out is not None:
                 write_intent(command_out, tick, run_id)
@@ -149,12 +164,12 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             continue
         request = receiver.request(tick)
         if request is not None:
+            log(tick, "request_sent", source=source_id, request_id=request.session.request_id)
             send(peer, roster, source_id, request, tick, log)
         elif receiver.ack_tick is not None and tick >= next_keepalive:
             send(peer, roster, source_id, SourceKeepalive(receiver.session), tick, log)
             next_keepalive = tick + KEEPALIVE_TICKS
 
-        reading = read_pose(pose_path, frame_id, tick)
         if active_tick is not None and (reading is None or tick != active_tick + 1):
             log(tick, "hold", reason="pose_unavailable" if reading is None else "missed_control_tick")
             active_tick = None
@@ -184,8 +199,10 @@ def main():
     commands = parser.add_subparsers(dest="role", required=True)
     source = commands.add_parser("source")
     source.add_argument("vehicle_id", choices=MISSION_ROVERS)
+    source.add_argument("--run-id", type=int, help="Use the same positive run ID on all five rovers")
     follower = commands.add_parser("preview")
     follower.add_argument("--seed", type=int)
+    follower.add_argument("--method", choices=("pergarallynet", "kf_cv"), default="pergarallynet")
     follower.add_argument("--policy-dir", type=Path, default=RUNS / "policy-seed-1")
     follower.add_argument("--forecaster", type=Path, default=RUNS / "forecaster-seed-1" / "forecaster.pt")
     follower.add_argument("--command-out", type=Path, help="Atomic local wheel-command handoff for a rover adapter")
@@ -201,6 +218,8 @@ def main():
         parser.error(str(error))
     vehicle = args.vehicle_id if args.role == "source" else FOLLOWER
     controller = None
+    method = getattr(args, "method", None)
+    seed = getattr(args, "seed", None)
     run_id = getattr(args, "run_id", None)
     if run_id is not None and run_id <= 0:
         parser.error("run ID must be positive")
@@ -208,20 +227,23 @@ def main():
     if args.role == "preview":
         import torch
 
-        from .rejoin_runtime import RejoinController
+        from .rejoin_runtime import KalmanRejoinController, RejoinController
 
         torch.set_num_threads(1)
-        controller = RejoinController(args.policy_dir, args.forecaster)
+        controller = (RejoinController(args.policy_dir, args.forecaster)
+                      if method == "pergarallynet" else KalmanRejoinController())
+        seed = seed if seed is not None else time_ns()
     with UdpPeer(roster[vehicle]) as peer, args.log.open("x", encoding="utf-8", buffering=1) as file:
         def log(tick, event, **details):
             print(json.dumps({"tick": tick, "event": event, "vehicle": vehicle, **details}), file=file)
 
-        log(time_ns() // TICK_NS, "terminal_started", role=args.role, frame_id=args.frame_id, run_id=run_id)
+        log(time_ns() // TICK_NS, "terminal_started", role=args.role, frame_id=args.frame_id,
+            run_id=run_id, method=method, seed=seed)
         try:
             if controller is None:
                 run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log)
             else:
-                run_follower(peer, roster, args.pose, args.frame_id, args.duration, args.seed, controller, log,
+                run_follower(peer, roster, args.pose, args.frame_id, args.duration, seed, controller, log,
                              args.command_out, run_id)
         except KeyboardInterrupt:
             pass

@@ -13,7 +13,7 @@ import torch
 
 from .rejoin_election import OFFER_TICKS, SOURCE_TIMEOUT_TICKS, SourceElection, SourceOffer
 from .rejoin_handshake import BeaconSource, RejoinAck, RejoinReceiver
-from .rejoin_runtime import RejoinController
+from .rejoin_runtime import KalmanRejoinController, RejoinController
 from .rejoin_udp import Packet, UdpPeer, packet_sender
 from .simulate_rejoin_handshake import RUNS
 from .simulation import DT, EPISODE_TICKS, REUNION_RADIUS_M, Pose, advance_pose
@@ -38,7 +38,7 @@ class MissionRover:
             self.y_m += fraction * dy
 
 
-def simulate_fleet(make_controller: Callable[[], RejoinController], *, seed: int,
+def simulate_fleet(make_controller: Callable[[], RejoinController | KalmanRejoinController], *, seed: int,
                    crash_at: int | None = None, offline: Iterable[str] = (),
                    relay: Callable[[str, Packet], Packet] | None = None) -> dict:
     """Model a terminal trigger at tick 0 and an optional crash of the selected source."""
@@ -163,6 +163,7 @@ def simulate_fleet(make_controller: Callable[[], RejoinController], *, seed: int
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--method", choices=("pergarallynet", "kf_cv"), default="pergarallynet")
     parser.add_argument("--crash-at", type=int, metavar="TICK",
                         help="Simulate the current source going offline at this 0.1 s tick")
     parser.add_argument("--offline", nargs="*", choices=ROSTER, default=[])
@@ -184,10 +185,16 @@ def main():
                 peers[packet_sender(packet)].send(packet, roster[destination])
                 return peers[destination].receive(roster)
 
+        def controller():
+            if args.method == "kf_cv":
+                return KalmanRejoinController()
+            return RejoinController(RUNS / "policy-seed-1", RUNS / "forecaster-seed-1" / "forecaster.pt")
+
         result = simulate_fleet(
-            lambda: RejoinController(RUNS / "policy-seed-1", RUNS / "forecaster-seed-1" / "forecaster.pt"),
+            controller,
             seed=args.seed, crash_at=args.crash_at, offline=args.offline, relay=relay,
         )
+        result["method"] = args.method
     print(json.dumps({**result, "trace": [row for row in result["trace"] if row["event"] != "control"]},
                      indent=2))
     if args.trace is not None:

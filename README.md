@@ -308,6 +308,37 @@ Confirm the actual firmware version, namespace, braking response and
 Offboard-loss action on one rover before an enabled run.
 [PX4 v1.17 Offboard documentation](https://docs.px4.io/v1.17/en/flight_modes/offboard)
 
+### Compare the controllers and score one field trial
+
+Give each trial a new run ID and pass it to all five terminal processes
+and the PX4 adapter. Choose `preview --method pergarallynet` or
+`preview --method kf_cv` on R5. Both use the same source discovery, packet
+validation, footprint cache lifetime and command adapter. For a paired
+comparison, repeat the route and starting pose, fix the same `--seed`, and
+keep the thresholds and command limits equal. Record any change in the
+available source rovers. The seed reproduces selection from the same replies.
+
+Copy the R5 log, R1--R4 logs and PX4 adapter log to the analysis machine.
+Use the distance and dwell time defined before the trials:
+
+```bash
+python -m perga64.score_field_trial \
+  --follower-log ugv-5-rejoin.jsonl \
+  --mission-logs ugv-{1,2,3,4}-rejoin.jsonl \
+  --px4-log ugv-5-px4-setpoints.jsonl \
+  --radius-m "$REUNION_RADIUS_M" --dwell-s "$REUNION_DWELL_S" > trial-score.json
+```
+
+The score reports discovery and failover times, time to the first nonzero
+Offboard setpoint, and time to sustained reunion. It estimates separation
+using contemporaneous local pose samples from R5 and the active source,
+with interpolation only across short gaps. A source change restarts the
+dwell timer. The default horizon is 75 s from the terminal trigger.
+Runs with missing pose observations or an early stop can be indeterminate.
+Without a PX4 adapter log the scorer reports communication and preview
+timings only. The reported separation inherits the accuracy of the
+logged localization on the two vehicles.
+
 ## Rendering the videos
 
 ```bash

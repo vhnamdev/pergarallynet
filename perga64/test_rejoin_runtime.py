@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from . import evaluate_gate, evaluate_realism, learned_forecast
+from . import baselines, evaluate_gate, evaluate_realism, learned_forecast
 from .footprint import Footprint, MAX_AGE_TICKS
-from .rejoin_runtime import RejoinController
+from .rejoin_runtime import KalmanRejoinController, RejoinController
 from .simulation import Pose, WheelCommand
 from .splits import SPLITS
 
@@ -20,6 +20,34 @@ FORECASTER = RUNS / "forecaster-seed-1" / "forecaster.pt"
 
 
 class RejoinRuntimeTests(unittest.TestCase):
+    def test_kf_cv_runtime_matches_locked_baseline_on_validation(self):
+        examples = evaluate_realism.rows_for([SPLITS["val"].start])
+        example = next(row for row in examples if row["course"] == "s_curve" and row["noise_std_m"] == 0.25)
+        world = evaluate_realism.world(example, 9, "all")
+        controller = KalmanRejoinController()
+        original_step = world.step
+        previous = set()
+        origin_heading = world.scenario.initial_pose.heading_rad
+
+        def compare_step(command):
+            nonlocal previous
+            local_pose = Pose(*world.odometry_position(world.pose.x_m, world.pose.y_m),
+                              world.pose.heading_rad - origin_heading)
+            beacons = [mark for mark in world.cache if mark.tick not in previous]
+            previous = {mark.tick for mark in world.cache}
+            decision = controller.step(world.tick, local_pose, world.yaw_rate_rad_s, beacons)
+            applied = original_step(command)
+            self.assertEqual(decision.source, "kf_cv")
+            np.testing.assert_allclose(
+                (decision.command.left_mps, decision.command.right_mps),
+                (applied.left_mps, applied.right_mps), atol=1e-9, rtol=0,
+            )
+            return applied
+
+        with patch.object(world, "step", side_effect=compare_step):
+            baselines.rollout(world.scenario, "kf_cv", baselines.POLICY_PARAMS["kf_cv"], world=world)
+        self.assertGreater(world.tick, 50)
+
     def test_replays_locked_controller_tick_by_tick_on_validation(self):
         seed = SPLITS["val"].start
         rows = evaluate_realism.rows_for([seed])

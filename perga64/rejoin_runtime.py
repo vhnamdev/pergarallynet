@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import train_kf
+from . import baselines, train_kf
 from .evaluate_gate import SOURCES, load_models, select_commands
-from .evaluate_intercept import Predict, lead_target
+from .evaluate_intercept import CHASE_SPEED_MPS, Predict, lead_target
 from .footprint import (
     BEACON_TICKS, CACHE_SIZE, MAX_AGE_TICKS, Footprint, FootprintObservation,
     Target, reference,
@@ -29,34 +29,10 @@ class RejoinDecision:
     stale_close: bool
 
 
-class RejoinController:
-    """Keep the footprint cache, two filters, and recurrent state for one run.
+class RejoinObservations:
+    """Maintain one cache in a common fixed local frame, with 0.1 s control ticks."""
 
-    Call step once per 0.1 s tick, with pose and beacon positions in the same
-    fixed local frame in metres. Heading is measured counterclockwise from
-    the frame's +x axis. Footprint.tick is the original measurement tick on
-    the same clock as the control tick. Pass only newly received footprints.
-    Create a new controller for a new run to reset its state.
-    """
-
-    def __init__(self, policy_dir: Path, forecaster_path: Path):
-        self._models = load_models(policy_dir)
-        if any(model.input_layer.in_features != train_kf.FEATURE_COUNT
-               for model in self._models.values()):
-            raise ValueError("PergaRallyNet requires the final 20-input policies")
-        residual = Forecaster(residual=True)
-        residual.load_state_dict(torch.load(forecaster_path, map_location="cpu", weights_only=True))
-        self._residual = residual.eval()
-        self.reset()
-
-    def reset(self) -> None:
-        """Start a new pursuit without reloading the checkpoints."""
-        self.__dict__.pop("_kf_tracker", None)
-        self._forecaster = GatedPredictor(self._residual, gap_s=float("inf"))
-        self._forecast_tick: int | None = None
-        self._prediction: Predict | None = None
-        self._states = dict.fromkeys(self._models)
-        self._smoothed: tuple[Footprint, ...] = ()
+    def _reset_observations(self) -> None:
         self.cache: tuple[Footprint, ...] = ()
         self.tick = -1
         self.pose = Pose(0.0, 0.0, 0.0)
@@ -72,9 +48,8 @@ class RejoinController:
         c, s = cos(self.pose.heading_rad), sin(self.pose.heading_rad)
         return Target(c * dx + s * dy, -s * dx + c * dy, self.tick - footprint.tick)
 
-    @torch.inference_mode()
-    def step(self, tick: int, pose: Pose, yaw_rate_rad_s: float,
-             beacons: Iterable[Footprint] = ()) -> RejoinDecision:
+    def _observe(self, tick: int, pose: Pose, yaw_rate_rad_s: float,
+                 beacons: Iterable[Footprint]) -> bool:
         if not isinstance(tick, Integral) or tick < 0 or (self.tick >= 0 and tick != self.tick + 1):
             raise ValueError("control ticks must be nonnegative and consecutive")
         if not all(map(isfinite, (pose.x_m, pose.y_m, pose.heading_rad, yaw_rate_rad_s))):
@@ -90,10 +65,44 @@ class RejoinController:
                 fresh = True
 
         self.tick, self.pose, self.yaw_rate_rad_s = tick, pose, yaw_rate_rad_s
-        latest = tuple(marks[key] for key in sorted(marks)[-CACHE_SIZE:])
-        if latest != self.cache:
-            self.cache = latest
-            self._smoothed = smooth_footprints(latest) if latest else ()
+        self.cache = tuple(marks[key] for key in sorted(marks)[-CACHE_SIZE:])
+        return fresh
+
+
+class RejoinController(RejoinObservations):
+    """Run the learned controller with beacon and pose positions in the same local frame.
+
+    Heading is counterclockwise from the frame's +x axis. Pass newly received
+    footprints with original measurement ticks on the control clock.
+    """
+
+    def __init__(self, policy_dir: Path, forecaster_path: Path):
+        self._models = load_models(policy_dir)
+        if any(model.input_layer.in_features != train_kf.FEATURE_COUNT
+               for model in self._models.values()):
+            raise ValueError("PergaRallyNet requires the final 20-input policies")
+        residual = Forecaster(residual=True)
+        residual.load_state_dict(torch.load(forecaster_path, map_location="cpu", weights_only=True))
+        self._residual = residual.eval()
+        self.reset()
+
+    def reset(self) -> None:
+        """Start a new pursuit without reloading the checkpoints."""
+        self._reset_observations()
+        self.__dict__.pop("_kf_tracker", None)
+        self._forecaster = GatedPredictor(self._residual, gap_s=float("inf"))
+        self._forecast_tick: int | None = None
+        self._prediction: Predict | None = None
+        self._states = dict.fromkeys(self._models)
+        self._smoothed: tuple[Footprint, ...] = ()
+
+    @torch.inference_mode()
+    def step(self, tick: int, pose: Pose, yaw_rate_rad_s: float,
+             beacons: Iterable[Footprint] = ()) -> RejoinDecision:
+        previous_cache = self.cache
+        fresh = self._observe(tick, pose, yaw_rate_rad_s, beacons)
+        if self.cache != previous_cache:
+            self._smoothed = smooth_footprints(self.cache)
 
         features = train_kf.features(self, fresh, footprints=self._smoothed)
         target = None
@@ -123,3 +132,32 @@ class RejoinController:
             np.array([target is not None and not stale_close]),
         )
         return RejoinDecision(WheelCommand(*chosen[0].tolist()), SOURCES[sources[0]], target, stale_close)
+
+
+class KalmanRejoinController(RejoinObservations):
+    """Run the locked KF-CV pursuit baseline on the same field inputs."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self._reset_observations()
+        self._estimator = baselines.make_estimator("kf_cv", baselines.POLICY_PARAMS["kf_cv"])
+        self._seen = None
+        self._prediction: Predict | None = None
+
+    def step(self, tick: int, pose: Pose, yaw_rate_rad_s: float,
+             beacons: Iterable[Footprint] = ()) -> RejoinDecision:
+        self._observe(tick, pose, yaw_rate_rad_s, beacons)
+        target = None
+        if self.cache:
+            newest = self.cache[-1]
+            if newest.tick != self._seen:
+                self._estimator.update(newest)
+                self._prediction = self._estimator.predictor()
+                self._seen = newest.tick
+            if self._prediction is not None:
+                target = self.relative_target(baselines.lead_target_speed(self, self._prediction, CHASE_SPEED_MPS))
+        command = baselines.pursuit(target, 0.47)
+        left, right = np.clip((command.left_mps, command.right_mps), -MAX_WHEEL_SPEED_MPS, MAX_WHEEL_SPEED_MPS)
+        return RejoinDecision(WheelCommand(float(left), float(right)), "kf_cv", target, False)
