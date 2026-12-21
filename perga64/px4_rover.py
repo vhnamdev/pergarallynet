@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic_ns, sleep, time_ns
+from time import monotonic, monotonic_ns, sleep, time_ns
 
 from .drive_feed import DriveIntent, read_intent
 from .pose_feed import TICK_NS
-from .simulation import MAX_WHEEL_SPEED_MPS
+from .simulation import MAX_WHEEL_SPEED_MPS, WheelCommand
 
 STATUS_MAX_AGE_NS = 600_000_000
 PRIME_NS = 1_200_000_000
@@ -39,14 +39,19 @@ class RoverLimits:
                             - self.source_speed_mps * intent.source_age_s)
         if lower_separation <= self.standoff_m:
             return STOP
-        left, right = intent.wheels.left_mps, intent.wheels.right_mps
-        forward = (left + right) / 2
-        yaw_ned = (left - right) / self.wheelbase_m
-        if not isfinite(yaw_ned):
-            return STOP
-        scale = max(1.0, max(abs(left), abs(right)) / min(self.wheel_mps, MAX_WHEEL_SPEED_MPS),
-                    abs(yaw_ned) / self.yaw_rad_s)
-        return forward / scale, yaw_ned / scale
+        return bounded_setpoint(intent.wheels, self.wheelbase_m, self.wheel_mps, self.yaw_rad_s)
+
+
+def bounded_setpoint(wheels: WheelCommand, track_m: float, wheel_limit: float,
+                     yaw_limit: float) -> tuple[float, float]:
+    left, right = wheels.left_mps, wheels.right_mps
+    forward = (left + right) / 2
+    yaw_ned = (left - right) / track_m
+    if not isfinite(yaw_ned):
+        return STOP
+    scale = max(1.0, max(abs(left), abs(right)) / min(wheel_limit, MAX_WHEEL_SPEED_MPS),
+                abs(yaw_ned) / yaw_limit)
+    return forward / scale, yaw_ned / scale
 
 
 def run_ros(args, limits: RoverLimits, output) -> None:
@@ -167,7 +172,7 @@ def run_ros(args, limits: RoverLimits, output) -> None:
             rclpy.shutdown()
 
 
-def run_registered(args, limits: RoverLimits) -> int:
+def run_registered(args, setpoint_for_tick, *, pulse_s: float | None = None) -> int:
     # The native mode only sees locally validated, bounded commands.
     with TemporaryDirectory(prefix="perga-r5-") as directory:
         feed = Path(directory) / "setpoint"
@@ -186,18 +191,35 @@ def run_registered(args, limits: RoverLimits) -> int:
             str(args.registered_executable), "--sitl-only", args.namespace,
             str(args.system_id), str(args.run_id), str(feed), str(args.log),
         ]) as mode:
+            started = monotonic()
+            deadline = None
+            timed_out = False
             try:
                 while not stopping and mode.poll() is None:
+                    if pulse_s is not None:
+                        now = monotonic()
+                        if deadline is None:
+                            if '"event":"registered_mode_entered"' in args.log.read_text(encoding="utf-8"):
+                                deadline = now + pulse_s
+                            elif now - started >= 18:
+                                timed_out = True
+                                break
+                        elif now >= deadline:
+                            break
                     tick = time_ns() // TICK_NS
-                    intent = read_intent(args.command_file, tick, args.run_id)
-                    if intent is None:
+                    setpoint = setpoint_for_tick(tick)
+                    if setpoint is None:
                         feed.unlink(missing_ok=True)
                     else:
-                        speed, yaw = limits.setpoint(intent)
+                        speed, yaw = setpoint
                         pending.write_text(f"{args.run_id} {tick} {speed} {yaw}\n", encoding="ascii")
                         pending.replace(feed)
                     sleep(0.025)
                 if mode.poll() is not None:
+                    if (pulse_s is not None and not stopping and not mode.returncode
+                            and (deadline is None or monotonic() < deadline)):
+                        print("PX4 released the registered mode before the pulse ended", file=sys.stderr)
+                        return 1
                     return mode.returncode
             finally:
                 feed.unlink(missing_ok=True)
@@ -215,7 +237,9 @@ def run_registered(args, limits: RoverLimits) -> int:
                             mode.wait()
             if mode.returncode:
                 print("Registered PX4 mode exited without confirmed release", file=sys.stderr)
-            return mode.returncode
+            if timed_out:
+                print("PX4 did not enter the registered mode", file=sys.stderr)
+            return mode.returncode or int(timed_out)
 
 
 def main():
@@ -248,7 +272,13 @@ def main():
     if args.registered_executable is not None:
         if args.log is None or args.request_offboard:
             parser.error("registered mode requires --log and cannot request Offboard")
-        raise SystemExit(run_registered(args, RoverLimits(*values)))
+        limits = RoverLimits(*values)
+
+        def from_rejoin(tick):
+            intent = read_intent(args.command_file, tick, args.run_id)
+            return limits.setpoint(intent) if intent is not None else None
+
+        raise SystemExit(run_registered(args, from_rejoin))
     try:
         context = args.log.open("x", encoding="utf-8", buffering=1) if args.log is not None else nullcontext()
         with context as output:
