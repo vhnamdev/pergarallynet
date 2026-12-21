@@ -346,12 +346,10 @@ logs mode requests, actual activation, setpoints, and stream stop in
 `ugv-5-px4-setpoints.jsonl`.
 [PX4 ROS 2 Control Interface](https://docs.px4.io/v1.17/en/ros2/px4_ros2_control_interface)
 
-A separate fault test killed the registered mode process while the rover
-was moving. Stock PX4 v1.17.0 left the external mode and entered Return
-with the rover still moving. The controlled stop above requires the
-registered process to remain alive. Confirm an autopilot-side stop on
-loss of the companion computer before enabling field actuation.
-[PX4 v1.17.0 mode fallback implementation](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/commander/failsafe/failsafe.cpp#L659)
+On stock PX4 v1.17.0, a hard crash of the registered mode can send the
+rover into Return. The [R5 SITL Hold patch and fault tests](ros2/px4_sitl/README.md)
+exercise an opt-in Commander fallback for companion process loss and
+interruption of the DDS control link.
 
 ### Compare the controllers and score one field trial
 

@@ -1,0 +1,43 @@
+diff --git a/src/modules/commander/Commander.cpp b/src/modules/commander/Commander.cpp
+index 663223c..f9564fb 100644
+--- a/src/modules/commander/Commander.cpp
++++ b/src/modules/commander/Commander.cpp
+@@ -2344,0 +2345,16 @@ bool Commander::handleModeIntentionAndFailsafe()
++	const uint8_t intended_mode = _user_mode_intention.get();
++	constexpr uint8_t hold = vehicle_status_s::NAVIGATION_STATE_AUTO_LOITER;
++
++	if (_param_com_rvr_ext_hld.get() && isArmed()
++	    && _vehicle_status.vehicle_type == vehicle_status_s::VEHICLE_TYPE_ROVER
++	    && !_vehicle_status.failsafe && prev_nav_state == intended_mode
++	    && intended_mode >= Modes::FIRST_EXTERNAL_NAV_STATE
++	    && intended_mode <= Modes::LAST_EXTERNAL_NAV_STATE
++	    && (_failsafe_flags.mode_req_other & (1u << intended_mode)) != 0
++	    && _health_and_arming_checks.canRun(hold)) {
++		// Change the intended mode so reconnecting cannot restore motion.
++		// The standard failsafe evaluation below still applies to Hold.
++		_user_mode_intention.change(hold, ModeChangeSource::User, false, true);
++		mavlink_log_critical(&_mavlink_log_pub, "Rover external mode unavailable, switching to Hold");
++	}
++
+diff --git a/src/modules/commander/Commander.hpp b/src/modules/commander/Commander.hpp
+index e079d13..645b074 100644
+--- a/src/modules/commander/Commander.hpp
++++ b/src/modules/commander/Commander.hpp
+@@ -345,0 +346 @@ private:
++		(ParamBool<px4::params::COM_RVR_EXT_HLD>)    _param_com_rvr_ext_hld,
+diff --git a/src/modules/commander/commander_params.c b/src/modules/commander/commander_params.c
+index 2c53e36..fe61044 100644
+--- a/src/modules/commander/commander_params.c
++++ b/src/modules/commander/commander_params.c
+@@ -1048,0 +1049,11 @@ PARAM_DEFINE_INT32(COM_MODE_ARM_CHK, 0);
++
++/**
++ * Select Hold when an active external rover mode becomes unavailable.
++ *
++ * Opt in for the R5 SITL experiment. Requires Hold to be available.
++ * Other failsafe checks continue to run.
++ *
++ * @group Commander
++ * @boolean
++ */
++PARAM_DEFINE_INT32(COM_RVR_EXT_HLD, 0);
