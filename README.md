@@ -351,41 +351,36 @@ rover into Return. The [R5 SITL Hold patch and fault tests](ros2/px4_sitl/README
 exercise an opt-in Commander fallback for companion process loss and
 interruption of the DDS control link.
 
-### Basic four-wheel skid-steer controls
+### Basic four-wheel rover controls with a steering servo
 
-For a four-wheel rover with fixed wheels, use one logical motor command
-per side. The Pi chooses forward speed and yaw rate. PX4 controls the
-two sides, drives the external motor drivers, and supplies IMU and GNSS
-telemetry. Group the physical outputs for the front and rear motors on
-each side according to the motor driver and PX4 output configuration.
-The differential airframe implements two logical actuators. The four
-wheel speeds in the preview are nominal targets for those two sides.
+The basic controller assumes a front-steered rover. The Pi sends forward
+or reverse speed and a steering angle through PX4's Speed + Steering
+interface. Turns command forward motion with a steering angle. PX4
+controls the traction motor output and the steering servo separately.
+Configure the Ackermann airframe, motor and servo outputs, wheelbase, and
+steering limits for the actual vehicle.
 [PX4 v1.17 rover setup](https://docs.px4.io/v1.17/en/config_rover/basic_setup)
 
 ```bash
-python -m perga64.basic_rover forward --track-m 0.32
-python -m perga64.basic_rover left --track-m 0.32
+python -m perga64.basic_rover left --max-steer-deg 30 --turn-deg 15
 ```
 
-Use `forward`, `reverse`, `left`, `right`, or `stop` to preview the
-wheel directions. Use the actual measure between the wheel tracks when
-configuring the real rover. The SITL motor pulse reuses the registered
-PX4 adapter and takes the same dedicated ROS namespace and system ID.
-With the simulated rover armed in Hold, for example:
+Use `forward`, `reverse`, `left`, `right`, or `stop` to preview a command.
+`--max-steer-deg` must match the active PX4 `RA_MAX_STR_ANG`. For an
+isolated SITL pulse use PX4's `gz_rover_ackermann` model. With the simulated
+rover armed in Hold:
 
 ```bash
-python -m perga64.basic_rover forward --track-m 0.32 --duration 2.5 \
+python -m perga64.basic_rover forward --max-steer-deg 30 --duration 2.5 \
   --sitl-only --namespace "$R5_DDS_NAMESPACE" --system-id "$R5_SYSTEM_ID" \
   --registered-executable "$R5_REGISTERED_ROVER" --log r5-forward.jsonl
 ```
 
-Each pulse is bounded to at most five seconds from activation. Ctrl+C
-closes an active pulse and the adapter brings the simulated rover back
-to Hold. This command does not arm PX4. Physical output assignment,
-wheel direction and independent stopping must be verified on the rover
-before enabling physical actuation. If the Pi also owns waypoint
-following, it needs to consume the GCS mission and translate waypoints
-to drive commands. The manual pulse does not execute a mission.
+Pulses are bounded to five seconds from activation. Ctrl+C closes an active
+pulse and the adapter yields to Hold after slowdown. The basic controller
+does not arm PX4. The PergaRallyNet experiment results and recovery tests
+above use differential-drive controllers. Rejoining with a steering servo
+requires an Ackermann controller and evaluation of its turning limits.
 
 ### Compare the controllers and score one field trial
 

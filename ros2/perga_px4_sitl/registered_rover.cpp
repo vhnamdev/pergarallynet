@@ -15,6 +15,7 @@
 #include <px4_msgs/msg/vehicle_status.hpp>
 #include <px4_ros2/components/mode.hpp>
 #include <px4_ros2/control/setpoint_types/experimental/rover/speed_rate.hpp>
+#include <px4_ros2/control/setpoint_types/experimental/rover/speed_steering.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 namespace {
@@ -35,18 +36,22 @@ int64_t tick()
 struct Setpoint
 {
   float speed;
-  float yaw;
+  float steering;
 };
 
 class RegisteredRover final : public px4_ros2::ModeBase
 {
 public:
   RegisteredRover(rclcpp::Node &node, const std::string &prefix, uint8_t system_id,
-                  int64_t run_id, const std::string &input, std::ostream &log)
+                  int64_t run_id, const std::string &input, std::ostream &log, bool ackermann)
     : ModeBase(node, Settings{"Perga SITL R5"}.preventArming(true), prefix),
       system_id_(system_id), run_id_(run_id), input_(input), log_(log)
   {
-    drive_ = std::make_shared<px4_ros2::RoverSpeedRateSetpointType>(*this);
+    if (ackermann) {
+      steering_drive_ = std::make_shared<px4_ros2::RoverSpeedSteeringSetpointType>(*this);
+    } else {
+      rate_drive_ = std::make_shared<px4_ros2::RoverSpeedRateSetpointType>(*this);
+    }
     status_subscription_ = node.create_subscription<VehicleStatus>(
       prefix + "fmu/out/vehicle_status_v1", rclcpp::SensorDataQoS(),
       [this](VehicleStatus::SharedPtr message) {
@@ -139,7 +144,7 @@ private:
       return;
     }
     const auto next = read();
-    if (!next || (next->speed == 0 && next->yaw == 0)) {
+    if (!next || (next->speed == 0 && next->steering == 0)) {
       return;
     }
     set_mode(id());
@@ -160,12 +165,13 @@ private:
     int64_t run_id, stamp;
     Setpoint next{};
     char extra;
-    if (!(stream >> run_id >> stamp >> next.speed >> next.yaw) || (stream >> extra)) {
+    if (!(stream >> run_id >> stamp >> next.speed >> next.steering) || (stream >> extra)) {
       return std::nullopt;
     }
     const auto now = tick();
     if (run_id != run_id_ || stamp < now - 3 || stamp > now ||
-        !std::isfinite(next.speed) || !std::isfinite(next.yaw)) {
+        !std::isfinite(next.speed) || !std::isfinite(next.steering) ||
+        (steering_drive_ && std::abs(next.steering) > 1.0f)) {
       return std::nullopt;
     }
     return next;
@@ -173,9 +179,14 @@ private:
 
   void publish(Setpoint next)
   {
-    drive_->update(next.speed, next.yaw);
+    if (steering_drive_) {
+      steering_drive_->update(next.speed, next.steering);
+    } else {
+      rate_drive_->update(next.speed, next.steering);
+    }
+    const char *field = steering_drive_ ? ",\"steering_normalized\":" : ",\"yaw_ned_rad_s\":";
     audit("setpoint", ",\"mode_active\":true,\"forward_mps\":" + std::to_string(next.speed) +
-      ",\"yaw_ned_rad_s\":" + std::to_string(next.yaw));
+      field + std::to_string(next.steering));
   }
 
   void set_mode(uint8_t mode)
@@ -195,7 +206,8 @@ private:
   const int64_t run_id_;
   const std::string input_;
   std::ostream &log_;
-  std::shared_ptr<px4_ros2::RoverSpeedRateSetpointType> drive_;
+  std::shared_ptr<px4_ros2::RoverSpeedRateSetpointType> rate_drive_;
+  std::shared_ptr<px4_ros2::RoverSpeedSteeringSetpointType> steering_drive_;
   rclcpp::Subscription<VehicleStatus>::SharedPtr status_subscription_;
   rclcpp::Subscription<VehicleLocalPosition>::SharedPtr position_subscription_;
   rclcpp::Publisher<VehicleCommand>::SharedPtr command_;
@@ -215,7 +227,8 @@ private:
 
 int main(int argc, char **argv)
 {
-  if (argc != 7 || std::string(argv[1]) != "--sitl-only") {
+  const bool ackermann = argc == 8 && std::string(argv[7]) == "--ackermann";
+  if ((argc != 7 && !ackermann) || std::string(argv[1]) != "--sitl-only") {
     return 2;
   }
   const std::string ns = argv[2];
@@ -239,7 +252,7 @@ int main(int argc, char **argv)
   }
   rclcpp::init(1, argv);
   auto node = std::make_shared<rclcpp::Node>("perga_registered_rover");
-  RegisteredRover mode(*node, "/" + ns + "/", static_cast<uint8_t>(system_id), run_id, argv[5], log);
+  RegisteredRover mode(*node, "/" + ns + "/", static_cast<uint8_t>(system_id), run_id, argv[5], log, ackermann);
   if (!mode.doRegister()) {
     rclcpp::shutdown();
     return 1;

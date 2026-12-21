@@ -172,7 +172,7 @@ def run_ros(args, limits: RoverLimits, output) -> None:
             rclpy.shutdown()
 
 
-def run_registered(args, setpoint_for_tick, *, pulse_s: float | None = None) -> int:
+def run_registered(args, setpoint_for_tick, *, pulse_s: float | None = None, ackermann=False) -> int:
     # The native mode only sees locally validated, bounded commands.
     with TemporaryDirectory(prefix="perga-r5-") as directory:
         feed = Path(directory) / "setpoint"
@@ -187,10 +187,13 @@ def run_registered(args, setpoint_for_tick, *, pulse_s: float | None = None) -> 
 
         signal.signal(signal.SIGINT, request_stop)
         signal.signal(signal.SIGTERM, request_stop)
-        with subprocess.Popen([
+        command = [
             str(args.registered_executable), "--sitl-only", args.namespace,
             str(args.system_id), str(args.run_id), str(feed), str(args.log),
-        ]) as mode:
+        ]
+        if ackermann:
+            command.append("--ackermann")
+        with subprocess.Popen(command) as mode:
             started = monotonic()
             deadline = None
             timed_out = False
@@ -211,8 +214,8 @@ def run_registered(args, setpoint_for_tick, *, pulse_s: float | None = None) -> 
                     if setpoint is None:
                         feed.unlink(missing_ok=True)
                     else:
-                        speed, yaw = setpoint
-                        pending.write_text(f"{args.run_id} {tick} {speed} {yaw}\n", encoding="ascii")
+                        speed, steering = setpoint
+                        pending.write_text(f"{args.run_id} {tick} {speed} {steering}\n", encoding="ascii")
                         pending.replace(feed)
                     sleep(0.025)
                 if mode.poll() is not None:
