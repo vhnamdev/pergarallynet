@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from itertools import chain
 from math import isfinite
 from pathlib import Path
 from random import Random
@@ -109,6 +110,7 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
     previous_source = receiver = last_measurement = latest_mark = active_tick = None
     next_discovery = next_keepalive = 0
     last_pose_tick = None
+    pending_beacon = None
     for tick, deadline in cycles(duration):
         if receiver is None and election.probe is None and tick >= next_discovery:
             probe = election.begin()
@@ -118,7 +120,9 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
                 send(peer, roster, vehicle_id, probe, tick, log)
 
         marks = []
-        for packet in receive_window(peer, roster, deadline):
+        queued = (pending_beacon,) if pending_beacon is not None else ()
+        pending_beacon = None
+        for packet in chain(queued, receive_window(peer, roster, deadline)):
             if isinstance(packet, SourceOffer):
                 election.on_offer(packet)
             elif receiver is not None and isinstance(packet, RejoinAck):
@@ -126,6 +130,13 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             elif receiver is not None and isinstance(packet, PositionBeacon):
                 if packet.frame_id != frame_id:
                     log(tick, "wrong_frame", source=packet.session.leader_id)
+                    continue
+                if (packet.session == receiver.session and receiver.ack_tick is not None
+                        and packet.footprint.tick == tick + 1):
+                    if pending_beacon is None:
+                        pending_beacon = packet
+                        log(tick, "beacon_waiting_for_tick", source=packet.session.leader_id,
+                            measurement_tick=packet.footprint.tick)
                     continue
                 event, mark = receiver.on_beacon(packet, tick)
                 log(tick, event, source=packet.session.leader_id, measurement_tick=packet.footprint.tick,
@@ -157,7 +168,7 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             log(tick, "source_lost", source=source_id)
             log(tick, "hold", reason="source_unavailable")
             previous_source, receiver, last_measurement, active_tick = source_id, None, None, None
-            latest_mark = None
+            latest_mark = pending_beacon = None
             next_discovery = tick + 1
             if command_out is not None:
                 write_intent(command_out, tick, run_id)

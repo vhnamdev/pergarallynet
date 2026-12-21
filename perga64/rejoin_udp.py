@@ -27,6 +27,8 @@ def encode(packet: Packet) -> bytes:
         fields = ["probe", packet.follower_id, packet.round_id]
     elif isinstance(packet, SourceOffer):
         fields = ["offer", packet.probe.follower_id, packet.probe.round_id, packet.vehicle_id]
+        if packet.clock_times_ns is not None:
+            fields.extend(packet.clock_times_ns)
     else:
         if isinstance(packet, RejoinRequest):
             kind = "request"
@@ -61,6 +63,11 @@ def decode(data: bytes) -> Packet:
         raise ValueError("invalid responding vehicle ID")
     source = rest[0]
     session = Session(follower, source, epoch)
+    if kind == "offer" and len(rest) == 3:
+        received, sent = rest[1:]
+        if type(received) is int and type(sent) is int and 0 < received <= sent < 2**63:
+            return SourceOffer(probe, source, (received, sent))
+        raise ValueError("invalid clock timestamps in source offer")
     if len(rest) == 1:
         if kind == "offer":
             return SourceOffer(probe, source)

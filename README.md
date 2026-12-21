@@ -208,12 +208,17 @@ On each mission rover, run `respond` with its own ID. Run `probe` on R5:
 
 ```bash
 python -m perga64.mesh_preflight --roster mesh-roster.json respond ugv-1
-python -m perga64.mesh_preflight --roster mesh-roster.json probe --rounds 20 > mesh-preflight.json
+python -m perga64.mesh_preflight --roster mesh-roster.json probe --rounds 20 \
+  --interval 0.5 --max-clock-error-ms "$CLOCK_LIMIT_MS" > mesh-preflight.json
 ```
 
-The preflight exchanges only probe and offer packets. The output contains
-the reply count and measured round-trip times for each rover, including rovers
-that never replied.
+The preflight exchanges only probe and offer packets. The output records
+reply counts, round-trip delay, and a four-timestamp estimate of each peer's
+clock offset relative to R5. The reported clock bound includes uncertainty
+from unknown path asymmetry. An optional budget check exits with code 1
+when a peer's clock is unmeasured, inconclusive or outside the budget. The
+probe measures clocks and leaves their settings alone.
+[Four-timestamp equations](https://www.rfc-editor.org/rfc/rfc5905.html#section-8)
 
 ### Run the reunion protocol and preview commands between terminals
 
@@ -234,6 +239,8 @@ and exchange packets independently of the mission controller. They reply to
 discovery when they have a current pose, and a chosen source streams updates
 only while R5 refreshes its selection. The R5 process records wheel-command
 previews without sending commands to the autopilot.
+If a beacon from the acknowledged source arrives one tick ahead of R5's
+control clock, R5 waits until its measurement tick before using it.
 
 The local pose producer should atomically replace the JSON file with a record
 containing `frame_id`, `tick`, `x_m`, `y_m`, `heading_rad`, and `yaw_rate_rad_s`.
@@ -307,6 +314,27 @@ temporary loss of a beacon source yields zero setpoints during reselection.
 Confirm the actual firmware version, namespace, braking response and
 Offboard-loss action on one rover before an enabled run.
 [PX4 v1.17 Offboard documentation](https://docs.px4.io/v1.17/en/flight_modes/offboard)
+
+### Start one R5 trial from a single terminal
+
+Use a local R5 JSON configuration with `roster`, `pose` and `frame_id`.
+Paths are relative to that file. For an enabled trial, put the namespace,
+system ID and measured limits under `px4` using the previous command's
+argument names with underscores instead of hyphens. The optional
+`px4.python` field sets the Python interpreter for the ROS 2 process.
+R1--R4 still run their own source terminals and use the same trial run ID.
+
+```bash
+python -m perga64.run_field_r5 --config r5.json --output "$TRIAL_FOLDER" \
+  --run-id "$EXPERIMENT_RUN_ID" --method pergarallynet --seed 7
+```
+
+The launcher creates a new output directory and records the run manifest
+and terminal log. It runs in preview mode by default. After validating
+the R5 hardware configuration, add `--drive` to start the PX4 adapter
+and request Offboard from the armed rover's Hold state. The launcher then
+saves the adapter log alongside the terminal log. Stopping the launcher
+also closes its terminal and adapter processes.
 
 ### Compare the controllers and score one field trial
 

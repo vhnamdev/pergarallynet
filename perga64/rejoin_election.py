@@ -21,6 +21,7 @@ class SourceProbe:
 class SourceOffer:
     probe: SourceProbe
     vehicle_id: str
+    clock_times_ns: tuple[int, int] | None = None
 
 
 class SourceElection:

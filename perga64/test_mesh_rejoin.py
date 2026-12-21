@@ -7,11 +7,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from .footprint import Footprint
-from .mesh_rejoin import PUBLISH_LEASE_TICKS, run_source
+from .mesh_rejoin import PUBLISH_LEASE_TICKS, run_follower, run_source
 from .pose_feed import POSE_MAX_AGE_TICKS, PoseReading, read_pose
-from .rejoin_handshake import PositionBeacon, RejoinRequest, Session, SourceKeepalive
+from .rejoin_election import SourceOffer, SourceProbe
+from .rejoin_handshake import PositionBeacon, RejoinAck, RejoinRequest, Session, SourceKeepalive
 from .rejoin_udp import decode, encode
-from .simulation import Pose
+from .simulation import Pose, WheelCommand
 
 
 class MeshRejoinTests(unittest.TestCase):
@@ -50,3 +51,25 @@ class MeshRejoinTests(unittest.TestCase):
         beacons = [call.args[0] for call in peer.send.call_args_list if isinstance(call.args[0], PositionBeacon)]
         self.assertEqual([packet.session for packet in beacons], [old, new])
         log.assert_any_call(expired, "publisher_lease_expired", request_id=old.request_id)
+
+    def test_future_beacon_one_tick_ahead_is_used_at_its_stamp(self):
+        probe = SourceProbe("ugv-5", 41)
+        session = Session("ugv-5", "ugv-1", 41)
+        beacon = PositionBeacon(session, Footprint(5, 2, 0), "bench")
+        out_of_window = PositionBeacon(session, Footprint(6, 5, 0), "bench")
+        controller = Mock(cache=())
+        controller.step.return_value = Mock(command=WheelCommand(0.1, 0.1), source="bridge")
+        log = Mock()
+        roster = {f"ugv-{n}": ("127.0.0.1", 10_000 + n) for n in range(1, 6)}
+        with (
+            patch("perga64.mesh_rejoin.time_ns", return_value=41),
+            patch("perga64.mesh_rejoin.cycles", return_value=[(tick, 0) for tick in range(6)]),
+            patch("perga64.mesh_rejoin.receive_window", side_effect=[
+                [SourceOffer(probe, "ugv-1")], [], [], [], [RejoinAck(session), beacon, beacon, out_of_window], [],
+            ]),
+            patch("perga64.mesh_rejoin.read_pose", return_value=PoseReading(3, Pose(0, 0, 0), 0)),
+        ):
+            run_follower(Mock(), roster, Path("unused"), "bench", None, 7, controller, log)
+        controller.step.assert_called_once_with(5, Pose(0, 0, 0), 0, [beacon.footprint])
+        log.assert_any_call(4, "beacon_waiting_for_tick", source="ugv-1", measurement_tick=5)
+        log.assert_any_call(4, "invalid_beacon", source="ugv-1", measurement_tick=6, x_m=5, y_m=0)
