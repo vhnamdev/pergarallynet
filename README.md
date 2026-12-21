@@ -1,13 +1,13 @@
-# PargaRallyNet
+# PergaRallyNet
 
 **Learning to rejoin a moving group from intermittent beacons.**
 
-PargaRallyNet is a controller for an unmanned ground vehicle (UGV) that has been separated from a moving group and must drive back to it. The only information about the group is a position beacon sent by the group leader every 5 s, and that beacon stream is unreliable: packets arrive late, are lost in bursts, or carry wrong positions (outliers). The rover knows its own motion only from wheel odometry and a gyro.
+PergaRallyNet is a controller for an unmanned ground vehicle (UGV) that has been separated from a moving group and must drive back to it. The only information about the group is a position beacon sent by the group leader every 5 s, and that beacon stream is unreliable: packets arrive late, are lost in bursts, or carry wrong positions (outliers). The rover knows its own motion only from wheel odometry and a gyro.
 
 The problem framing is inspired by larvae of the sawfly *Perga affinis*: a larva separated from its colony taps on the substrate and the group responds, so it keeps moving toward the group from intermittent cues. The beacon protocol and the bilateral (left/right) network are engineering abstractions; they make no claim about the anatomy or neural mechanisms of the sawfly.
 
 <p align="center">
-  <img src="docs/media/separation-rejoin.gif" width="720" alt="A UGV formation drives, robot R5 separates, then rejoins with PargaRallyNet">
+  <img src="docs/media/separation-rejoin.gif" width="720" alt="A UGV formation drives, robot R5 separates, then rejoins with PergaRallyNet">
   <br><em>A formation drives, robot R5 is cut off and loses its radio link, then rejoins using only beacons (MuJoCo physics).
   Full-quality video: <a href="docs/media/separation-rejoin.mp4">separation-rejoin.mp4</a></em>
 </p>
@@ -15,10 +15,10 @@ The problem framing is inspired by larvae of the sawfly *Perga affinis*: a larva
 ## Network architecture
 
 <p align="center">
-  <img src="docs/figures/pargarallynet-architecture-en.png" width="900" alt="PargaRallyNet architecture">
+  <img src="docs/figures/Pergarallynet-architecture-en.png" width="900" alt="PergaRallyNet architecture">
 </p>
 
-PargaRallyNet has three stages:
+PergaRallyNet has three stages:
 
 1. **Beacons and Kalman filter (A).** Received beacons go into a cache of at most 6 time-stamped marks (marks older than 30 s are dropped). A constant-velocity Kalman filter (KF-CV) runs over the cache. Each branch gets 14 beacon features (the newest marks relative to the rover, their ages, the yaw rate) plus 6 Kalman features (estimated group position, its motion over 1 s, and the intercept point), i.e. **20 inputs per branch**.
 2. **Two 64-layer bilateral policies (B).** Each policy has a left and a right branch with shared weights: an input layer (20 → 16, tanh), 30 residual layers (16 units, SiLU), a 16-unit GRU at layer 32, 31 more residual layers and an output layer (16 → 1, tanh) that commands one wheel. In the **bridge** policy each GRU reads 12 channels from its own branch and 4 from the opposite branch; the **control** policy takes all 16 from its own branch. Both are trained by imitation of a KF-CV pursuit teacher followed by DAgger, under delay, outlier and burst-loss conditions.
@@ -28,7 +28,7 @@ PargaRallyNet has three stages:
 
 Locked test on new episode seeds 6000–6029 that were never used for training, tuning or diagnostics: 15 group paths × 4 delivery regimes × 3 noise levels, start offsets of 3 m and 9 m, 10 independent training initializations. Reunion rate (%) at +3 m / +9 m start offset:
 
-| Condition | KF-CV | IMM | **PargaRallyNet** | Gain vs KF-CV (pp) |
+| Condition | KF-CV | IMM | **PergaRallyNet** | Gain vs KF-CV (pp) |
 |---|---|---|---|---|
 | Ideal | 98.69 / 97.89 | 98.63 / 97.65 | **98.95 / 98.62** | +0.27 / +0.74 |
 | Beacon delay | 96.98 / 95.78 | 97.28 / 95.41 | **97.47 / 96.78** | +0.49 / +1.01 |
@@ -37,19 +37,19 @@ Locked test on new episode seeds 6000–6029 that were never used for training, 
 | Odometry drift 50 % | 94.80 / 91.28 | 95.15 / 90.87 | **95.54 / 92.69** | +0.75 / +1.41 |
 | All factors combined | 64.59 / 55.85 | 59.70 / 55.56 | **67.77 / 61.54** | +3.18 / +5.69 |
 
-- PargaRallyNet beats KF-CV, IMM, proportional navigation and the geometric baseline in all 12 cells. Against KF-CV the gain is significant in 11 of 12 cells after Holm correction (paired two-level bootstrap, 10k draws), and the rover rejoins **0.7–2.1 s faster** in every cell.
+- PergaRallyNet beats KF-CV, IMM, proportional navigation and the geometric baseline in all 12 cells. Against KF-CV the gain is significant in 11 of 12 cells after Holm correction (paired two-level bootstrap, 10k draws), and the rover rejoins **0.7–2.1 s faster** in every cell.
 - Removing the NIS gate (learned forecaster always on) is worse in all 12 cells, so the gate is needed. Architecture ablations (4 or 16 layers, 64 layers without the GRU) reach similar reunion rates, so depth and recurrence are not what drives the gain; the Kalman-state inputs, training under mismatch and the gated forecaster are.
 - In **MuJoCo physics** (wheel friction, torque-limited servos, caster wheel, encoder and gyro only; no retraining) the model still beats KF-CV in 9 of 10 cells and IMM in 10 of 10.
 
 <p align="center">
-  <img src="docs/figures/pargarallynet-gains-en.png" width="820" alt="Reunion-rate gain over KF-CV">
+  <img src="docs/figures/Pergarallynet-gains-en.png" width="820" alt="Reunion-rate gain over KF-CV">
 </p>
 
 Full numbers: [`perga64/runs/final-10init/summary.txt`](perga64/runs/final-10init/summary.txt) (locked test) and [`perga64/runs/mujoco-test/summary.txt`](perga64/runs/mujoco-test/summary.txt) (MuJoCo). The locked protocol, including code hashes, is in [`protocol.json`](perga64/runs/final-10init/protocol.json).
 
 ## Simulation videos: 16 group-motion cases
 
-Each case is one MuJoCo physics episode of PargaRallyNet with burst beacon loss, 0.25 m beacon noise and outliers, starting 9 m behind the group. The left side of each clip is the 3D scene, the right side shows the data flowing through the network: inputs, layer activations, selector scores, the intercept forecast and the beacon stream.
+Each case is one MuJoCo physics episode of PergaRallyNet with burst beacon loss, 0.25 m beacon noise and outliers, starting 9 m behind the group. The left side of each clip is the 3D scene, the right side shows the data flowing through the network: inputs, layer activations, selector scores, the intercept forecast and the beacon stream.
 
 <p align="center">
   <img src="docs/media/16-cases-grid.gif" width="900" alt="All 16 MuJoCo cases">
