@@ -33,7 +33,7 @@ def model_xml(friction=1.0, torque=0.6, kv=0.08) -> str:
         f'<geom type="cylinder" pos="0 0 0.09" size="0.03 0.03" rgba="0.9 0.9 0.9 1" contype="0" conaffinity="0"/>'
         "</body>" for i in range(len(GROUP_OFFSETS)))
     return f"""
-<mujoco model="pargarally">
+<mujoco model="pergarally">
   <option timestep="{DT / SUBSTEPS}" integrator="implicitfast"/>
   <visual><global offwidth="1280" offheight="720"/><quality shadowsize="2048"/></visual>
   <asset>

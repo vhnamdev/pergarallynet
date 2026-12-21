@@ -1,4 +1,4 @@
-"""Top-down overview render of one PargaRallyNet reunion episode (English labels)."""
+"""Top-down overview render of one PergaRallyNet reunion episode (English labels)."""
 import json, math, subprocess, sys
 import numpy as np
 import matplotlib
@@ -187,7 +187,7 @@ panel = Rectangle((px0, 0), 1 - px0, 1, transform=fig.transFigure, fc=PANEL, ec=
 fig.patches.append(panel)
 fig.lines.append(plt.Line2D([px0, px0], [0, 1], transform=fig.transFigure, color=GRID_MAJOR, lw=1.2))
 PX = px0 + 0.018
-fig.text(PX, 0.955, "PargaRallyNet", fontsize=26, weight="bold", color=INK, va="center")
+fig.text(PX, 0.955, "PergaRallyNet", fontsize=26, weight="bold", color=INK, va="center")
 fig.text(PX, 0.918, "Simulated UGV reunion · CPU simulation", fontsize=13.5, color=MUTED, va="center")
 
 def label(y, txt): fig.text(PX, y, txt.upper(), fontsize=10.5, color=MUTED, weight="bold", va="center")

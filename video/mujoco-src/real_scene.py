@@ -152,7 +152,7 @@ def scene_xml(track, names, colors, seed=3, width=1920, height=1080, extent=None
     cx, cy = (lo + hi) / 2
     vehicles = "".join(vehicle(n, c) for n, c in zip(names, colors))
     return f"""
-<mujoco model="pargarally-real">
+<mujoco model="pergarally-real">
   <compiler angle="degree"/>
   <visual>
     <global offwidth="{width}" offheight="{height}" fovy="40"/>

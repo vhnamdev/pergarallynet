@@ -1,4 +1,4 @@
-"""Presentation video: a UGV formation is driving, one robot separates, then rejoins with PargaRallyNet.
+"""Presentation video: a UGV formation is driving, one robot separates, then rejoins with PergaRallyNet.
 
 Usage: python3 separation_video.py TRACE.pkl OUT.mp4 [--fps 30] [--width 1920 --height 1080]
 
@@ -6,7 +6,7 @@ Phases
   1  Formation driving (scripted lead-in): five robots, the red robot R5 holds the tail slot.
   2  Separation (scripted lead-in): R5 gets stuck and loses its radio link; the group drives on
      until it reaches the recorded episode's start state.
-  3  Rejoin: replay of a recorded MuJoCo physics episode of PargaRallyNet (trace_mujoco.py), with
+  3  Rejoin: replay of a recorded MuJoCo physics episode of PergaRallyNet (trace_mujoco.py), with
      beacon pulses, lost beacons, the beacon marks R5 holds, and its forecast intercept.
   4  Back in formation (scripted lead-out): R5 drives into its tail slot.
 Only phase 3 comes from the controller; phases 1, 2 and 4 are animation that connects the story.
@@ -161,7 +161,7 @@ def card(d, box, fill=(255, 255, 255, 215), r=14):
 PHASES = {
     1: ("1  Formation driving", "A five-robot UGV team follows the leader (orange). Robot R5 (red) keeps the tail slot over the radio link."),
     2: ("2  R5 separates", "R5 gets stuck and loses its radio link. The group does not wait and drives on."),
-    3: ("3  Beacon-only rejoin · PargaRallyNet", "R5 only hears a position beacon from the leader every 5 s: some arrive late, some are lost, some are wrong."),
+    3: ("3  Beacon-only rejoin · PergaRallyNet", "R5 only hears a position beacon from the leader every 5 s: some arrive late, some are lost, some are wrong."),
     4: ("4  Back in formation", "R5 reaches the group and returns to its tail slot."),
 }
 
@@ -330,7 +330,7 @@ def main():
                 src = ["network (bridge policy)", "network (control policy)", "geometric pursuit"][log["source"][i]]
                 alarm = log["alarm"][i]
                 xr = bx0 + 1060 * sx
-                d.text((xr, by0 + 14 * sx), "PargaRallyNet", font=fL, fill=(30, 50, 120))
+                d.text((xr, by0 + 14 * sx), "PergaRallyNet", font=fL, fill=(30, 50, 120))
                 d.text((xr, by0 + 50 * sx), f"wheel command from:  {src}", font=fl, fill=(40, 70, 170) if log["source"][i] < 2 else (190, 110, 20))
                 d.text((xr, by0 + 82 * sx), "intercept forecast:  " + ("learned (NIS alarm)" if alarm else "Kalman (KF-CV)"),
                        font=fl, fill=(170, 30, 140) if alarm else (40, 90, 200))
@@ -339,7 +339,7 @@ def main():
         else:
             d.rectangle([0, 0, W, H], fill=(10, 14, 22, 200))
             if kind == "title":
-                lines = [("PargaRallyNet", 64, True, (255, 255, 255)),
+                lines = [("PergaRallyNet", 64, True, (255, 255, 255)),
                          ("Rejoining a moving UGV group under intermittent beacons", 34, False, (220, 225, 235)),
                          ("MuJoCo physics simulation · path: " + log["meta"]["course"].replace("_", " ") +
                           " · beacon loss, delay noise 0.25 m, outliers · start +9 m", 22, False, (170, 180, 195))]

@@ -15,7 +15,7 @@ The problem framing is inspired by larvae of the sawfly *Perga affinis*: a larva
 ## Network architecture
 
 <p align="center">
-  <img src="docs/figures/Pergarallynet-architecture-en.png" width="900" alt="PergaRallyNet architecture">
+  <img src="docs/figures/pergarallynet-architecture-en.png" width="900" alt="PergaRallyNet architecture">
 </p>
 
 PergaRallyNet has three stages:
@@ -38,14 +38,16 @@ Locked test on new episode seeds 6000–6029 that were never used for training, 
 | All factors combined | 64.59 / 55.85 | 59.70 / 55.56 | **67.77 / 61.54** | +3.18 / +5.69 |
 
 - PergaRallyNet beats KF-CV, IMM, proportional navigation and the geometric baseline in all 12 cells. Against KF-CV the gain is significant in 11 of 12 cells after Holm correction (paired two-level bootstrap, 10k draws), and the rover rejoins **0.7–2.1 s faster** in every cell.
-- Removing the NIS gate (learned forecaster always on) is worse in all 12 cells, so the gate is needed. Architecture ablations (4 or 16 layers, 64 layers without the GRU) reach similar reunion rates, so depth and recurrence are not what drives the gain; the Kalman-state inputs, training under mismatch and the gated forecaster are.
+- Removing the NIS gate (learned forecaster always on) is worse in all 12 cells, so the gate is needed.
+- Depth matters when the network has to estimate the group state itself. With the Kalman-state inputs, 4- or 16-layer versions reach similar reunion rates (the 4-layer one is about 0.4 s slower). Without the Kalman inputs, the 4-layer version falls behind the 64-layer one in every cell (up to −1.4 pp, 0.5–0.6 s slower). The GRU at layer 32 is optional: a 64-layer network without it performs the same.
+- **Other neural networks.** Two learned baselines were trained on the same data and mismatch factors (3 initializations each): an end-to-end 2-layer LSTM policy (hidden 64) on the same 20 features, and KalmanNet (a GRU-learned Kalman gain on the constant-velocity model) driving the same intercept + pure-pursuit tracker. PergaRallyNet beats the LSTM in 12/12 cells (11 significant, 1.5–2.6 s faster) and KalmanNet in 12/12 cells (all significant, 0.9–3.2 s faster). Neither baseline beats KF-CV: KalmanNet forecasts about 38 % better than KF-CV but still rejoins less often, because a better forecast alone does not fix the command.
 - In **MuJoCo physics** (wheel friction, torque-limited servos, caster wheel, encoder and gyro only; no retraining) the model still beats KF-CV in 9 of 10 cells and IMM in 10 of 10.
 
 <p align="center">
-  <img src="docs/figures/Pergarallynet-gains-en.png" width="820" alt="Reunion-rate gain over KF-CV">
+  <img src="docs/figures/pergarallynet-gains-en.png" width="820" alt="Reunion-rate gain over KF-CV">
 </p>
 
-Full numbers: [`perga64/runs/final-10init/summary.txt`](perga64/runs/final-10init/summary.txt) (locked test) and [`perga64/runs/mujoco-test/summary.txt`](perga64/runs/mujoco-test/summary.txt) (MuJoCo). The locked protocol, including code hashes, is in [`protocol.json`](perga64/runs/final-10init/protocol.json).
+Full numbers: [`perga64/runs/final-10init/summary.txt`](perga64/runs/final-10init/summary.txt) (locked test), [`perga64/runs/nn-baselines/summary.txt`](perga64/runs/nn-baselines/summary.txt) (LSTM and KalmanNet), [`perga64/runs/ablation-arch/`](perga64/runs/ablation-arch/) (depth and GRU ablations) and [`perga64/runs/mujoco-test/summary.txt`](perga64/runs/mujoco-test/summary.txt) (MuJoCo). The locked protocol, including code hashes, is in [`protocol.json`](perga64/runs/final-10init/protocol.json).
 
 ## Simulation videos: 16 group-motion cases
 
@@ -83,10 +85,15 @@ perga64/                      simulator, models, training, baselines and evaluat
   evaluate_gate.py              0.5 s projected command selector
   evaluate_realism.py           closed-loop evaluation under mismatch factors
   evaluate_mujoco.py            the same evaluation in MuJoCo
+  nn_baselines.py               LSTM end-to-end policy and KalmanNet baselines (train + test)
+  model_variants.py             depth / GRU / no-Kalman-input variants for the ablations
   analyze_final.py, analyze_mujoco.py   paired bootstrap analysis
+  analyze_nn_baselines.py, analyze_depth_nokf.py   analysis of the network baselines and depth ablation
   test_*.py                     unit tests
   runs/final-10init/            trained weights (10 initializations) and locked-test summary
   runs/mujoco-test/             MuJoCo test summary
+  runs/nn-baselines/            LSTM / KalmanNet test summary
+  runs/ablation-arch/           architecture ablation summaries
 video/mujoco-src/             scripts that trace MuJoCo episodes and render the videos
 video/topdown-src/            top-down 2D episode renderer
 tools/figures/                script for the architecture and gains figures
@@ -128,6 +135,15 @@ python -B -m perga64.evaluate_realism --out runs-new/test --seeds 6000 6030 \
 
 # 4. Paired bootstrap analysis (expects all 10 initializations in --dir)
 python -B -m perga64.analyze_final --dir runs-new/test
+```
+
+Neural-network baselines (example for initialization 1; the summary uses 1–3):
+
+```bash
+python -B -m perga64.nn_baselines train-lstm --seed 1 --out perga64/runs/nn-baselines/lstm-seed-1
+python -B -m perga64.nn_baselines train-kalmannet --seed 1 --out perga64/runs/nn-baselines/kalmannet-seed-1
+python -B -m perga64.nn_baselines test --root perga64/runs/nn-baselines --inits 1 2 3
+python -B -m perga64.analyze_nn_baselines   # expects the final-model test CSVs in perga64/runs/final-10init/test
 ```
 
 Replace `evaluate_realism` with `evaluate_mujoco` to run the same test in MuJoCo (set `MUJOCO_GL=egl` on a headless machine). The raw per-episode CSV files of the locked test (about 200 MB) are not stored in the repository; step 3 regenerates them.

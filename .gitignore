@@ -12,13 +12,19 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# Experiment runs: only the locked final run and the MuJoCo summary are tracked.
+# Experiment runs: only the locked final run and the summaries are tracked.
 perga64/runs/*
 !perga64/runs/final-10init/
 !perga64/runs/mujoco-test/
+!perga64/runs/nn-baselines/
+!perga64/runs/ablation-arch/
 perga64/runs/final-10init/test/
 perga64/runs/mujoco-test/*
 !perga64/runs/mujoco-test/summary.*
+perga64/runs/nn-baselines/*
+!perga64/runs/nn-baselines/summary.*
+perga64/runs/ablation-arch/*
+!perga64/runs/ablation-arch/summary*.txt
 
 # Datasets, raw traces and generated outputs
 data/

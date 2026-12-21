@@ -67,7 +67,7 @@ def heat(a, vmax=3.0):
 def panel(log, i):
     img = Image.new("RGB", (W - SW, H), (250, 250, 252)); d = ImageDraw.Draw(img)
     m = log["meta"]; t = log["t"][i]
-    d.text((16, 10), "PargaRallyNet  ·  data flow", font=F18, fill=(20, 20, 30))
+    d.text((16, 10), "PergaRallyNet  ·  data flow", font=F18, fill=(20, 20, 30))
     d.text((16, 34), f"{m['course']} · {m['channel']} · noise {m['noise']} m · {m['factor']} · +{m['offset']} m",
            font=F13, fill=(70, 70, 80))
     d.text((16, 52), f"t = {t:5.1f} s    distance = {log['distance'][i]:5.2f} m", font=F13, fill=(70, 70, 80))

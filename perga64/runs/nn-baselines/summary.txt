@@ -1,0 +1,76 @@
+cell                final      kf_cv       lstm  kalmannet
+ideal/3m            98.95      98.69      98.43      97.85
+ideal/9m            98.62      97.89      97.77      96.88
+delay/3m            97.47      96.98      96.67      96.09
+delay/9m            96.78      95.78      95.45      94.83
+outliers/3m         95.30      92.67      92.20      92.26
+outliers/9m         96.36      93.33      93.04      92.77
+ge_loss/3m          94.30      93.85      93.60      91.68
+ge_loss/9m          86.30      84.30      83.36      83.83
+drift_50/3m         95.54      94.80      94.39      92.45
+drift_50/9m         92.69      91.28      90.97      87.05
+all/3m              67.77      64.59      63.46      61.83
+all/9m              61.54      55.85      56.49      57.58
+
+mean bounded time, s
+ideal/3m            31.36      32.07      32.84      33.31
+ideal/9m            41.86      43.08      43.60      43.10
+delay/3m            35.85      36.62      37.32      37.84
+delay/9m            45.41      46.60      47.03      46.47
+outliers/3m         35.00      36.74      37.47      37.50
+outliers/9m         43.93      46.04      46.50      45.78
+ge_loss/3m          36.35      37.26      37.84      37.57
+ge_loss/9m          49.17      50.44      51.00      50.07
+drift_50/3m         32.75      33.57      34.35      35.15
+drift_50/9m         43.50      44.77      45.31      45.44
+all/3m              47.72      49.05      49.86      50.96
+all/9m              55.90      57.96      57.96      57.33
+
+final vs kalmannet all/3m: +5.94 pp [+2.53,+9.51] p_holm=0.0050 dt=-3.24s [-4.69,-1.82]
+final vs kalmannet all/9m: +3.96 pp [+0.95,+7.11] p_holm=0.0105 dt=-1.44s [-2.35,-0.44]
+final vs kalmannet delay/3m: +1.38 pp [+0.43,+2.43] p_holm=0.0050 dt=-1.98s [-2.57,-1.42]
+final vs kalmannet delay/9m: +1.96 pp [+0.82,+3.20] p_holm=0.0045 dt=-1.07s [-1.57,-0.58]
+final vs kalmannet drift_50/3m: +3.09 pp [+1.59,+5.04] p_holm=0.0030 dt=-2.40s [-3.27,-1.68]
+final vs kalmannet drift_50/9m: +5.64 pp [+3.54,+7.87] p_holm=0.0030 dt=-1.94s [-2.48,-1.41]
+final vs kalmannet ge_loss/3m: +2.62 pp [+0.80,+4.74] p_holm=0.0067 dt=-1.22s [-2.18,-0.30]
+final vs kalmannet ge_loss/9m: +2.48 pp [+0.26,+4.57] p_holm=0.0147 dt=-0.90s [-1.67,-0.09]
+final vs kalmannet ideal/3m: +1.10 pp [+0.50,+1.78] p_holm=0.0040 dt=-1.95s [-2.51,-1.40]
+final vs kalmannet ideal/9m: +1.74 pp [+1.01,+2.59] p_holm=0.0030 dt=-1.24s [-1.68,-0.78]
+final vs kalmannet outliers/3m: +3.04 pp [+1.31,+4.90] p_holm=0.0040 dt=-2.50s [-3.49,-1.56]
+final vs kalmannet outliers/9m: +3.60 pp [+2.16,+4.99] p_holm=0.0030 dt=-1.85s [-2.49,-1.20]
+final vs lstm all/3m: +4.31 pp [+1.91,+6.70] p_holm=0.0030 dt=-2.14s [-3.15,-1.12]
+final vs lstm all/9m: +5.05 pp [+2.58,+7.65] p_holm=0.0030 dt=-2.07s [-2.84,-1.32]
+final vs lstm delay/3m: +0.80 pp [+0.52,+1.11] p_holm=0.0030 dt=-1.46s [-1.68,-1.25]
+final vs lstm delay/9m: +1.33 pp [+0.60,+2.29] p_holm=0.0030 dt=-1.62s [-1.92,-1.33]
+final vs lstm drift_50/3m: +1.15 pp [+0.57,+1.80] p_holm=0.0030 dt=-1.61s [-1.92,-1.33]
+final vs lstm drift_50/9m: +1.72 pp [+0.60,+3.17] p_holm=0.0030 dt=-1.80s [-2.30,-1.32]
+final vs lstm ge_loss/3m: +0.70 pp [-0.48,+1.95] p_holm=0.1257 dt=-1.49s [-2.20,-0.77]
+final vs lstm ge_loss/9m: +2.95 pp [+1.50,+4.47] p_holm=0.0030 dt=-1.82s [-2.32,-1.39]
+final vs lstm ideal/3m: +0.53 pp [+0.27,+0.79] p_holm=0.0030 dt=-1.48s [-1.72,-1.26]
+final vs lstm ideal/9m: +0.85 pp [+0.29,+1.56] p_holm=0.0030 dt=-1.74s [-2.06,-1.43]
+final vs lstm outliers/3m: +3.10 pp [+2.09,+4.15] p_holm=0.0030 dt=-2.47s [-3.04,-1.97]
+final vs lstm outliers/9m: +3.33 pp [+1.78,+5.30] p_holm=0.0030 dt=-2.56s [-3.30,-1.88]
+kalmannet vs kf_cv all/3m: -2.77 pp [-7.01,+1.48] p_holm=1.0000 dt=+1.91s [+0.14,+3.76]
+kalmannet vs kf_cv all/9m: +1.73 pp [-2.44,+5.51] p_holm=1.0000 dt=-0.63s [-1.69,+0.51]
+kalmannet vs kf_cv delay/3m: -0.90 pp [-2.06,+0.10] p_holm=1.0000 dt=+1.22s [+0.60,+1.83]
+kalmannet vs kf_cv delay/9m: -0.95 pp [-2.31,+0.32] p_holm=1.0000 dt=-0.13s [-0.64,+0.37]
+kalmannet vs kf_cv drift_50/3m: -2.35 pp [-3.89,-1.15] p_holm=1.0000 dt=+1.58s [+0.91,+2.33]
+kalmannet vs kf_cv drift_50/9m: -4.23 pp [-6.27,-2.43] p_holm=1.0000 dt=+0.67s [+0.19,+1.14]
+kalmannet vs kf_cv ge_loss/3m: -2.17 pp [-4.42,-0.20] p_holm=1.0000 dt=+0.30s [-0.64,+1.25]
+kalmannet vs kf_cv ge_loss/9m: -0.47 pp [-2.59,+1.83] p_holm=1.0000 dt=-0.38s [-1.20,+0.40]
+kalmannet vs kf_cv ideal/3m: -0.83 pp [-1.54,-0.17] p_holm=1.0000 dt=+1.24s [+0.68,+1.78]
+kalmannet vs kf_cv ideal/9m: -1.01 pp [-1.98,-0.07] p_holm=1.0000 dt=+0.02s [-0.40,+0.44]
+kalmannet vs kf_cv outliers/3m: -0.41 pp [-2.30,+1.43] p_holm=1.0000 dt=+0.75s [-0.24,+1.77]
+kalmannet vs kf_cv outliers/9m: -0.57 pp [-2.56,+1.40] p_holm=1.0000 dt=-0.26s [-0.95,+0.39]
+lstm vs kf_cv all/3m: -1.14 pp [-2.44,+0.22] p_holm=1.0000 dt=+0.81s [+0.33,+1.28]
+lstm vs kf_cv all/9m: +0.64 pp [-0.74,+1.93] p_holm=1.0000 dt=+0.01s [-0.41,+0.47]
+lstm vs kf_cv delay/3m: -0.31 pp [-0.72,+0.07] p_holm=1.0000 dt=+0.70s [+0.52,+0.89]
+lstm vs kf_cv delay/9m: -0.33 pp [-0.94,+0.20] p_holm=1.0000 dt=+0.43s [+0.28,+0.59]
+lstm vs kf_cv drift_50/3m: -0.41 pp [-1.02,+0.15] p_holm=1.0000 dt=+0.78s [+0.56,+1.00]
+lstm vs kf_cv drift_50/9m: -0.31 pp [-1.78,+0.67] p_holm=1.0000 dt=+0.53s [+0.15,+0.94]
+lstm vs kf_cv ge_loss/3m: -0.25 pp [-1.26,+0.77] p_holm=1.0000 dt=+0.58s [+0.10,+1.04]
+lstm vs kf_cv ge_loss/9m: -0.94 pp [-2.22,+0.22] p_holm=1.0000 dt=+0.55s [+0.29,+0.82]
+lstm vs kf_cv ideal/3m: -0.26 pp [-0.52,-0.01] p_holm=1.0000 dt=+0.77s [+0.60,+0.96]
+lstm vs kf_cv ideal/9m: -0.12 pp [-0.60,+0.31] p_holm=1.0000 dt=+0.52s [+0.35,+0.69]
+lstm vs kf_cv outliers/3m: -0.46 pp [-0.95,+0.01] p_holm=1.0000 dt=+0.73s [+0.54,+0.93]
+lstm vs kf_cv outliers/9m: -0.30 pp [-0.88,+0.26] p_holm=1.0000 dt=+0.46s [+0.24,+0.70]

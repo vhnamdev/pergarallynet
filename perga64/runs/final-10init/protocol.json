@@ -1,6 +1,6 @@
 {
  "locked_at_utc": "2026-12-19T07:42:34",
- "model": "PargaRallyNet-R: 64-layer bilateral GRU policies retrained with KF-CV teacher + 6 Kalman features under ideal/delay/outliers/ge_loss (train_kf.py), selector/intercept forecast = NIS-gated (chi2 9.21, window 3, no gap trigger) Kalman-residual learned forecaster; network features from KF-CV",
+ "model": "PergaRallyNet: 64-layer bilateral GRU policies retrained with KF-CV teacher + 6 Kalman features under ideal/delay/outliers/ge_loss (train_kf.py), selector/intercept forecast = NIS-gated (chi2 9.21, window 3, no gap trigger) Kalman-residual learned forecaster; network features from KF-CV",
  "env": {
   "PERGA_RKF_LEAD": "gated",
   "PERGA_RKF_FEAT": "kf_cv",

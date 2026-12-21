@@ -1,4 +1,4 @@
-"""Trace one PargaRallyNet episode in the MuJoCo world, recording everything the video shows.
+"""Trace one PergaRallyNet episode in the MuJoCo world, recording everything the video shows.
 
 Usage (PYTHONPATH=<swarm_neurons>):
   python3 trace_mujoco.py COURSE CHANNEL NOISE SEED OFFSET FACTOR INIT OUT.pkl

@@ -6,6 +6,8 @@ PERGA_VARIANT selects the variant at train and evaluation time:
   d4    4 layers: input, GRU, 1 residual, readout (shallow GRU)
   mlp64 64 layers with the GRU replaced by a memoryless linear layer (no recurrence)
   nokf  the paper model with the 6 Kalman-state inputs (features 15-20) zeroed at train and test
+  d4nokf, mlp64nokf  d4 / mlp64 with the Kalman-state inputs zeroed (does depth or memory matter
+        once the network must carry the history itself?)
 """
 
 import os
@@ -15,7 +17,8 @@ from torch import nn
 
 from . import model as base
 
-VARIANTS = {"d64": (30, 31, True), "d16": (6, 7, True), "d4": (0, 1, True), "mlp64": (30, 31, False), "nokf": (30, 31, True)}
+VARIANTS = {"d64": (30, 31, True), "d16": (6, 7, True), "d4": (0, 1, True), "mlp64": (30, 31, False), "nokf": (30, 31, True),
+            "d4nokf": (0, 1, True), "mlp64nokf": (30, 31, False)}
 
 
 class VariantPolicy(base.BilateralPolicy):
@@ -32,7 +35,7 @@ class VariantPolicy(base.BilateralPolicy):
             self.memory_linear = nn.Linear(W, W)
 
     def forward(self, features, state=None):
-        if self.variant == "nokf":
+        if self.variant.endswith("nokf"):
             features = features.clone()
             features[..., 14:] = 0.0
         if self.recurrent:

@@ -1,4 +1,4 @@
-"""Paired bootstrap for the MuJoCo test (runs/mujoco-test): PargaRallyNet (inits 1-3) vs baselines."""
+"""Paired bootstrap for the MuJoCo test (runs/mujoco-test): PergaRallyNet (inits 1-3) vs baselines."""
 
 import json
 from pathlib import Path

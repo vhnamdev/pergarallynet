@@ -107,7 +107,7 @@ def main():
             fb = F(40, True); tw = d.textlength(msg, font=fb)
             card(d, [SW / 2 - tw / 2 - 24, 150, SW / 2 + tw / 2 + 24, 216], (30, 150, 80, 235) if res["reunited"] else (200, 60, 60, 235))
             d.text((SW / 2 - tw / 2, 158), msg, font=fb, fill=(255, 255, 255))
-        d.text((20, H - 34), "MuJoCo physics run of PargaRallyNet · bursts, noise 0.25 m, outliers, start +9 m · init 1",
+        d.text((20, H - 34), "MuJoCo physics run of PergaRallyNet · bursts, noise 0.25 m, outliers, start +9 m · init 1",
                font=F(18), fill=(255, 255, 255))
         scene = Image.alpha_composite(img, ov).convert("RGB")
         pan = rm.panel(log, i).resize((W - SW, H), Image.LANCZOS)

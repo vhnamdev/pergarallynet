@@ -1,8 +1,8 @@
-"""Render the PargaRallyNet README/paper figures.
+"""Render the PergaRallyNet README/paper figures.
 
-* pargarallynet-architecture-en.png: the full pipeline (beacons -> Kalman filter -> two 64-layer
+* pergarallynet-architecture-en.png: the full pipeline (beacons -> Kalman filter -> two 64-layer
   bilateral policies -> NIS-gated forecaster -> command selector).
-* pargarallynet-gains-en.png: paired reunion-rate gain over KF-CV on the locked test and in MuJoCo.
+* pergarallynet-gains-en.png: paired reunion-rate gain over KF-CV on the locked test and in MuJoCo.
 
 Usage: python3 tools/figures/make_r_figures.py [REPO_ROOT]
 Reads perga64/runs/final-10init/summary.json and perga64/runs/mujoco-test/summary.json,
@@ -97,8 +97,8 @@ def pipeline(lang):
     ax.add_patch(FancyArrowPatch((4.5, 4.2), (9.95, 4.77), connectionstyle="arc3,rad=-0.12",
                                  arrowstyle="-|>", mutation_scale=9, color=TEAL, lw=1.0))
     ax.plot([], [], ls="--", color=MAG, label=t["new"]); ax.legend(loc="lower left", bbox_to_anchor=(0.0, -0.08), frameon=False, fontsize=8)
-    fig.savefig(os.path.join(OUT, f"pargarallynet-architecture-{lang}.svg"), bbox_inches="tight")
-    fig.savefig(os.path.join(OUT, f"pargarallynet-architecture-{lang}.png"), bbox_inches="tight", dpi=200)
+    fig.savefig(os.path.join(OUT, f"pergarallynet-architecture-{lang}.svg"), bbox_inches="tight")
+    fig.savefig(os.path.join(OUT, f"pergarallynet-architecture-{lang}.png"), bbox_inches="tight", dpi=200)
     plt.close(fig)
 
 def gains(lang):
@@ -122,8 +122,8 @@ def gains(lang):
         ax.spines[["top", "right"]].set_visible(False); ax.grid(axis="y", lw=0.3, alpha=0.6)
     axes[0].set_ylabel(t["ylab"]); axes[0].legend(frameon=False, fontsize=8, loc="upper left")
     fig.tight_layout()
-    fig.savefig(os.path.join(OUT, f"pargarallynet-gains-{lang}.svg"), bbox_inches="tight")
-    fig.savefig(os.path.join(OUT, f"pargarallynet-gains-{lang}.png"), bbox_inches="tight", dpi=200)
+    fig.savefig(os.path.join(OUT, f"pergarallynet-gains-{lang}.svg"), bbox_inches="tight")
+    fig.savefig(os.path.join(OUT, f"pergarallynet-gains-{lang}.png"), bbox_inches="tight", dpi=200)
     plt.close(fig)
 
 os.makedirs(OUT, exist_ok=True)
