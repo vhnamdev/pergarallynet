@@ -4,7 +4,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from random import Random
 
+from .footprint import BEACON_TICKS
 from .rejoin_handshake import Session
+
+OFFER_TICKS = 3
+SOURCE_TIMEOUT_TICKS = 3 * BEACON_TICKS
 
 
 @dataclass(frozen=True)
@@ -20,13 +24,14 @@ class SourceOffer:
 
 
 class SourceElection:
-    def __init__(self, follower_id: str, roster: Iterable[str], rng: Random):
+    def __init__(self, follower_id: str, roster: Iterable[str], rng: Random, *,
+                 first_round_id: int = 1):
         self._follower_id = follower_id
         self._roster = set(roster) - {follower_id}
         self._rng = rng
         self.probe: SourceProbe | None = None
         self._offers: set[str] = set()
-        self._round = 0
+        self._round = first_round_id - 1
 
     def begin(self) -> SourceProbe:
         self._round += 1

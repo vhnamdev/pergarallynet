@@ -1,0 +1,241 @@
+"""Run the reunion protocol between Pi terminals and log wheel-command previews."""
+
+import argparse
+import json
+from dataclasses import dataclass
+from math import isfinite
+from pathlib import Path
+from random import Random
+from time import monotonic_ns, sleep, time_ns
+
+from .mesh_preflight import FOLLOWER, MISSION_ROVERS, load_roster
+from .rejoin_election import OFFER_TICKS, SOURCE_TIMEOUT_TICKS, SourceElection, SourceOffer, SourceProbe
+from .rejoin_handshake import (
+    BeaconSource, PositionBeacon, RejoinAck, RejoinReceiver, RejoinRequest, SourceKeepalive,
+)
+from .rejoin_udp import UdpPeer
+from .simulation import DT, Pose
+
+RUNS = Path(__file__).parent / "runs" / "final-10init"
+TICK_NS = round(DT * 1e9)
+POSE_MAX_AGE_TICKS = 5
+KEEPALIVE_TICKS = 20
+PUBLISH_LEASE_TICKS = 60
+RECEIVE_RESERVE_NS = 20_000_000
+
+
+@dataclass(frozen=True)
+class PoseReading:
+    tick: int
+    pose: Pose
+    yaw_rate_rad_s: float
+
+
+def read_pose(path: Path, frame_id: str, tick: int) -> PoseReading | None:
+    """Read an atomically replaced pose snapshot in the configured shared frame."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(value, dict) or value.get("frame_id") != frame_id:
+            return None
+        stamp = value["tick"]
+        values = [value[key] for key in ("x_m", "y_m", "heading_rad", "yaw_rate_rad_s")]
+        if (type(stamp) is not int or not 0 <= tick - stamp <= POSE_MAX_AGE_TICKS
+                or not all(type(number) in (int, float) and isfinite(number) for number in values)):
+            return None
+    except (OSError, ValueError, KeyError, OverflowError):
+        return None
+    return PoseReading(stamp, Pose(*values[:3]), values[3])
+
+
+def cycles(duration_s):
+    """Use a Unix tick origin and a monotonic clock for scheduling within one run."""
+    anchor = monotonic_ns()
+    unix_offset = time_ns() - anchor
+    end = None if duration_s is None else anchor + round(duration_s * 1e9)
+    while end is None or monotonic_ns() < end:
+        tick = (monotonic_ns() + unix_offset) // TICK_NS
+        edge = (tick + 1) * TICK_NS - unix_offset
+        yield tick, edge - RECEIVE_RESERVE_NS
+        remaining = edge - monotonic_ns()
+        if remaining > 0:
+            sleep(remaining / 1e9)
+
+
+def receive_window(peer, roster, deadline_ns):
+    while (remaining := deadline_ns - monotonic_ns()) > 0:
+        try:
+            yield peer.receive(roster, timeout_s=remaining / 1e9)
+        except TimeoutError:
+            break
+        except ValueError:
+            continue
+
+
+def send(peer, roster, destination, packet, tick, log):
+    try:
+        peer.send(packet, roster[destination])
+    except OSError as error:
+        log(tick, "send_error", peer=destination, error=str(error))
+
+
+def run_source(peer, roster, vehicle_id, pose_path, frame_id, duration, log):
+    publisher = None
+    last_request_id = 0
+    lease_end = 0
+    for tick, deadline in cycles(duration):
+        reading = read_pose(pose_path, frame_id, tick)
+        if publisher is not None and tick >= lease_end:
+            log(tick, "publisher_lease_expired", request_id=last_request_id)
+            publisher = None
+        for packet in receive_window(peer, roster, deadline):
+            if isinstance(packet, SourceProbe) and packet.follower_id == FOLLOWER and reading is not None:
+                send(peer, roster, FOLLOWER, SourceOffer(packet, vehicle_id), tick, log)
+                continue
+            if not isinstance(packet, (RejoinRequest, SourceKeepalive)):
+                continue
+            session = packet.session
+            if session.follower_id != FOLLOWER or session.leader_id != vehicle_id:
+                continue
+            if isinstance(packet, SourceKeepalive):
+                if publisher is not None and session == publisher.session:
+                    lease_end = tick + PUBLISH_LEASE_TICKS
+                continue
+            if reading is None or session.request_id < last_request_id:
+                continue
+            if session.request_id > last_request_id:
+                publisher = BeaconSource(vehicle_id)
+                last_request_id = session.request_id
+                log(tick, "publisher_selected", request_id=last_request_id)
+            if publisher is not None:
+                lease_end = tick + PUBLISH_LEASE_TICKS
+                for reply in publisher.on_request(packet, tick):
+                    send(peer, roster, FOLLOWER, reply, tick, log)
+        if publisher is not None and reading is not None:
+            beacon = publisher.sample(tick, reading.pose.x_m, reading.pose.y_m,
+                                      measurement_tick=reading.tick, frame_id=frame_id)
+            if beacon is not None:
+                send(peer, roster, FOLLOWER, beacon, tick, log)
+                log(tick, "beacon_sent", measurement_tick=reading.tick)
+
+
+def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, log):
+    election = SourceElection(FOLLOWER, MISSION_ROVERS, Random(seed), first_round_id=time_ns())
+    previous_source = receiver = last_measurement = active_tick = None
+    next_discovery = next_keepalive = 0
+    for tick, deadline in cycles(duration):
+        if receiver is None and election.probe is None and tick >= next_discovery:
+            probe = election.begin()
+            next_discovery = tick + OFFER_TICKS
+            log(tick, "probe", round_id=probe.round_id)
+            for vehicle_id in MISSION_ROVERS:
+                send(peer, roster, vehicle_id, probe, tick, log)
+
+        marks = []
+        for packet in receive_window(peer, roster, deadline):
+            if isinstance(packet, SourceOffer):
+                election.on_offer(packet)
+            elif receiver is not None and isinstance(packet, RejoinAck):
+                log(tick, receiver.on_ack(packet, tick), source=packet.session.leader_id)
+            elif receiver is not None and isinstance(packet, PositionBeacon):
+                if packet.frame_id != frame_id:
+                    log(tick, "wrong_frame", source=packet.session.leader_id)
+                    continue
+                event, mark = receiver.on_beacon(packet, tick)
+                log(tick, event, source=packet.session.leader_id, measurement_tick=packet.footprint.tick)
+                if mark is not None:
+                    marks.append(mark)
+                    last_measurement = max(last_measurement or mark.tick, mark.tick)
+
+        if receiver is None and election.probe is not None and tick >= next_discovery:
+            session = election.choose(previous_source=previous_source)
+            if session is None:
+                log(tick, "no_source_available")
+                next_discovery = tick + KEEPALIVE_TICKS
+            else:
+                receiver = RejoinReceiver(session, start_tick=tick)
+                log(tick, "source_selected", source=session.leader_id, request_id=session.request_id)
+        if receiver is None:
+            continue
+
+        source_id = receiver.session.leader_id
+        reference_tick = last_measurement if last_measurement is not None else receiver.ack_tick
+        beacon_timed_out = reference_tick is not None and tick - reference_tick >= SOURCE_TIMEOUT_TICKS
+        if receiver.timed_out(tick) or beacon_timed_out:
+            log(tick, "source_lost", source=source_id)
+            log(tick, "hold", reason="source_unavailable")
+            previous_source, receiver, last_measurement, active_tick = source_id, None, None, None
+            next_discovery = tick + 1
+            continue
+        request = receiver.request(tick)
+        if request is not None:
+            send(peer, roster, source_id, request, tick, log)
+        elif receiver.ack_tick is not None and tick >= next_keepalive:
+            send(peer, roster, source_id, SourceKeepalive(receiver.session), tick, log)
+            next_keepalive = tick + KEEPALIVE_TICKS
+
+        reading = read_pose(pose_path, frame_id, tick)
+        if active_tick is not None and (reading is None or tick != active_tick + 1):
+            log(tick, "hold", reason="pose_unavailable" if reading is None else "missed_control_tick")
+            active_tick = None
+        if reading is None or (active_tick is None and not marks):
+            continue
+        if active_tick is None:
+            controller.reset()
+            log(tick, "preview_started", source=source_id)
+        decision = controller.step(tick, reading.pose, reading.yaw_rate_rad_s, marks)
+        active_tick = tick
+        log(tick, "command_preview", source=source_id, policy=decision.source,
+            left_mps=decision.command.left_mps, right_mps=decision.command.right_mps,
+            pose_tick=reading.tick, cache_ticks=[mark.tick for mark in controller.cache])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--roster", required=True, type=Path)
+    parser.add_argument("--pose", required=True, type=Path, help="Local pose snapshot (JSON)")
+    parser.add_argument("--frame-id", required=True)
+    parser.add_argument("--log", required=True, type=Path)
+    parser.add_argument("--duration", type=float, help="Maximum runtime in seconds")
+    commands = parser.add_subparsers(dest="role", required=True)
+    source = commands.add_parser("source")
+    source.add_argument("vehicle_id", choices=MISSION_ROVERS)
+    follower = commands.add_parser("preview")
+    follower.add_argument("--seed", type=int)
+    follower.add_argument("--policy-dir", type=Path, default=RUNS / "policy-seed-1")
+    follower.add_argument("--forecaster", type=Path, default=RUNS / "forecaster-seed-1" / "forecaster.pt")
+    args = parser.parse_args()
+    if args.duration is not None and (not isfinite(args.duration) or args.duration <= 0):
+        parser.error("duration must be finite and positive")
+    if not args.frame_id or len(args.frame_id) > 100:
+        parser.error("frame ID must contain 1 to 100 characters")
+    try:
+        roster = load_roster(args.roster)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    vehicle = args.vehicle_id if args.role == "source" else FOLLOWER
+    controller = None
+    if args.role == "preview":
+        import torch
+
+        from .rejoin_runtime import RejoinController
+
+        torch.set_num_threads(1)
+        controller = RejoinController(args.policy_dir, args.forecaster)
+    with UdpPeer(roster[vehicle]) as peer, args.log.open("x", encoding="utf-8", buffering=1) as file:
+        def log(tick, event, **details):
+            print(json.dumps({"tick": tick, "event": event, "vehicle": vehicle, **details}), file=file)
+
+        log(time_ns() // TICK_NS, "terminal_started", role=args.role, frame_id=args.frame_id)
+        try:
+            if controller is None:
+                run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log)
+            else:
+                run_follower(peer, roster, args.pose, args.frame_id, args.duration, args.seed, controller, log)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            log(time_ns() // TICK_NS, "terminal_stopped")
+
+
+if __name__ == "__main__":
+    main()

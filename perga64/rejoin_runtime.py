@@ -46,7 +46,13 @@ class RejoinController:
             raise ValueError("PergaRallyNet requires the final 20-input policies")
         residual = Forecaster(residual=True)
         residual.load_state_dict(torch.load(forecaster_path, map_location="cpu", weights_only=True))
-        self._forecaster = GatedPredictor(residual.eval(), gap_s=float("inf"))
+        self._residual = residual.eval()
+        self.reset()
+
+    def reset(self) -> None:
+        """Start a new pursuit without reloading the checkpoints."""
+        self.__dict__.pop("_kf_tracker", None)
+        self._forecaster = GatedPredictor(self._residual, gap_s=float("inf"))
         self._forecast_tick: int | None = None
         self._prediction: Predict | None = None
         self._states = dict.fromkeys(self._models)

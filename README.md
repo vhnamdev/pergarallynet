@@ -215,6 +215,35 @@ The preflight exchanges only probe and offer packets. The output contains
 the reply count and measured round-trip times for each rover, including rovers
 that never replied.
 
+### Run the reunion protocol and preview commands between terminals
+
+Stop the preflight listeners before starting the reunion processes because they
+use the same UDP ports. Run the source command on each mission rover with its
+own ID and pose file. Use the same roster and frame ID on all five hosts:
+
+```bash
+python -m perga64.mesh_rejoin --roster mesh-roster.json --frame-id bench-enu \
+  --pose /tmp/pose.json --log ugv-1-rejoin.jsonl source ugv-1
+
+python -m perga64.mesh_rejoin --roster mesh-roster.json --frame-id bench-enu \
+  --pose /tmp/pose.json --log ugv-5-rejoin.jsonl --duration 75 preview
+```
+
+The R5 terminal starts discovery immediately. Mission-rover processes read pose
+and exchange packets independently of the mission controller. They reply to
+discovery when they have a current pose, and a chosen source streams updates
+only while R5 refreshes its selection. The R5 process records wheel-command
+previews without sending commands to the autopilot.
+
+The local pose producer should atomically replace the JSON file with a record
+containing `frame_id`, `tick`, `x_m`, `y_m`, `heading_rad`, and `yaw_rate_rad_s`.
+The tick is the sample's Unix time in tenths of a second
+(`time.time_ns() // 100_000_000` in Python). Positions must share the same origin
+and axes. Heading and yaw rate are counterclockwise, in radians and radians
+per second. Use synchronized clocks. A pose older than 0.5 s, stamped in the
+future, or in another frame is not used. The on-board pose producer and the
+actuator interface are separate integrations.
+
 ## Rendering the videos
 
 ```bash

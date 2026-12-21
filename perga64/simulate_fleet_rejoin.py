@@ -11,8 +11,7 @@ from random import Random
 
 import torch
 
-from .footprint import BEACON_TICKS
-from .rejoin_election import SourceElection, SourceOffer
+from .rejoin_election import OFFER_TICKS, SOURCE_TIMEOUT_TICKS, SourceElection, SourceOffer
 from .rejoin_handshake import BeaconSource, RejoinAck, RejoinReceiver
 from .rejoin_runtime import RejoinController
 from .rejoin_udp import Packet, UdpPeer, packet_sender
@@ -22,8 +21,6 @@ from .simulation import DT, EPISODE_TICKS, REUNION_RADIUS_M, Pose, advance_pose
 ROSTER = ("ugv-1", "ugv-2", "ugv-3", "ugv-4")
 GOAL = (30.0, 0.0)
 MISSION_SPEED_MPS = 0.25
-OFFER_TICKS = 3
-SOURCE_TIMEOUT_TICKS = 3 * BEACON_TICKS
 
 
 @dataclass

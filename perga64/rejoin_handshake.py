@@ -25,9 +25,15 @@ class RejoinAck:
 
 
 @dataclass(frozen=True)
+class SourceKeepalive:
+    session: Session
+
+
+@dataclass(frozen=True)
 class PositionBeacon:
     session: Session
     footprint: Footprint
+    frame_id: str | None = None
 
 
 class BeaconSource:
@@ -50,11 +56,13 @@ class BeaconSource:
         ack = RejoinAck(request.session)
         return (ack,) if self._latest is None else (ack, self._latest)
 
-    def sample(self, tick: int, x_m: float, y_m: float) -> PositionBeacon | None:
+    def sample(self, tick: int, x_m: float, y_m: float, *, measurement_tick: int | None = None,
+               frame_id: str | None = None) -> PositionBeacon | None:
         if self.session is None or tick < self._next_tick:
             return None
         self._next_tick = tick + BEACON_TICKS
-        self._latest = PositionBeacon(self.session, Footprint(tick, x_m, y_m))
+        stamp = tick if measurement_tick is None else measurement_tick
+        self._latest = PositionBeacon(self.session, Footprint(stamp, x_m, y_m), frame_id)
         return self._latest
 
 
