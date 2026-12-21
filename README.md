@@ -148,6 +148,26 @@ python -B -m perga64.analyze_nn_baselines   # expects the final-model test CSVs 
 
 Replace `evaluate_realism` with `evaluate_mujoco` to run the same test in MuJoCo (set `MUJOCO_GL=egl` on a headless machine). The raw per-episode CSV files of the locked test (about 200 MB) are not stored in the repository; step 3 regenerates them.
 
+## Two-rover handshake simulation
+
+```bash
+python -m perga64.simulate_rejoin_handshake --trace /tmp/perga-handshake.json
+```
+
+The simulation runs a moving beacon source and a separated rover on a shared
+0.1 s clock. The receiver retries the same request every second for up to five
+seconds. The source sends position beacons every five seconds and replies to a
+retry with an ACK and its latest sample. The follower starts its controller after
+receiving a valid ACK and a fresh beacon, once the simulated operator has enabled
+motion.
+
+The command runs clean, first-ACK loss, delayed beacon, duplicate beacon, combined
+faults, and total ACK loss cases with the final initialization-1 checkpoints. Use
+`--case combined` for the combined case alone. The link is simulated in memory.
+The JSON trace records send and receive events, measurement ticks, cache contents,
+and applied wheel commands. It uses a straight path and measures catch-up with the
+existing simulation reunion radius.
+
 ## Rendering the videos
 
 ```bash
