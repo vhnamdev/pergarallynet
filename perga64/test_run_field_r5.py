@@ -54,3 +54,14 @@ class R5LauncherTests(unittest.TestCase):
         self.assertNotIn("--request-offboard", adapter)
         self.assertIn(str(executable), adapter)
         self.assertIn("--sitl-only", adapter)
+
+        self.values["px4"]["ackermann_wheelbase_m"] = 0.50
+        self.config.write_text(json.dumps(self.values))
+        with self.assertRaisesRegex(ValueError, "all three geometry options"):
+            commands(self.config, self.output, 51, "pergarallynet", 7, 75.0, True)
+        self.values["px4"].update(ackermann_max_steer_deg=30, ackermann_crawl_mps=0.16)
+        self.config.write_text(json.dumps(self.values))
+        _, adapter = commands(self.config, self.output, 51, "pergarallynet", 7, 75.0, True)
+        self.assertEqual(adapter[adapter.index("--ackermann-wheelbase-m") + 1], "0.5")
+        self.assertIn("--ackermann-max-steer-deg", adapter)
+        self.assertIn("--ackermann-crawl-mps", adapter)

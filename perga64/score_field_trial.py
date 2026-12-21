@@ -106,7 +106,7 @@ def score(follower, mission_logs, px4, *, radius_m, dwell_ticks, horizon_ticks, 
     motion = next((
         row["tick"] for row in (px4 or [])
         if row["event"] == "setpoint" and (row.get("mode_active") or row.get("offboard"))
-        and (row["forward_mps"] != 0 or row["yaw_ned_rad_s"] != 0)
+        and (row["forward_mps"] != 0 or row.get("yaw_ned_rad_s", 0) != 0)
         and start <= row["tick"] <= deadline
     ), None)
     outcomes.update(terminal_to_first_motion_setpoint_s=elapsed(start, motion),

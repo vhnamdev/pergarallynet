@@ -331,7 +331,7 @@ Add the following values to `px4` using the simulated rover's limits.
 | Field | Meaning |
 | --- | --- |
 | `namespace`, `system_id` | Simulator DDS namespace and PX4 vehicle ID |
-| `wheelbase_m` | Lateral distance between wheel tracks |
+| `wheelbase_m` | Virtual differential track width |
 | `wheel_limit_mps`, `yaw_limit_rad_s` | Wheel and yaw-rate limits |
 | `standoff_m`, `location_margin_m` | Minimum spacing and combined position error margin |
 | `source_speed_mps` | Upper bound on beacon source speed |
@@ -378,9 +378,29 @@ python -m perga64.basic_rover forward --max-steer-deg 30 --duration 2.5 \
 
 Pulses are bounded to five seconds from activation. Ctrl+C closes an active
 pulse and the adapter yields to Hold after slowdown. The basic controller
-does not arm PX4. The PergaRallyNet experiment results and recovery tests
-above use differential-drive controllers. Rejoining with a steering servo
-requires an Ackermann controller and evaluation of its turning limits.
+does not arm PX4.
+
+### Run Ackermann rejoining in SITL
+
+Use `gz_rover_ackermann` with the registered PX4 executable and add the
+following parameters under `px4` in the R5 launcher JSON.
+
+| Field | Meaning |
+| --- | --- |
+| `ackermann_wheelbase_m` | Physical distance between the front and rear axles |
+| `ackermann_max_steer_deg` | Steering limit that matches the PX4 configuration |
+| `ackermann_crawl_mps` | Speed used to turn a differential pivot request into a moving arc |
+
+The existing `wheelbase_m` remains the virtual track width of the trained
+differential policy (0.32 m for the current checkpoints). After the existing
+pose, beacon and separation checks, the adapter converts the bounded wheel
+speeds into forward speed and yaw rate. It then applies
+`yaw_rate = speed * tan(steering_angle) / physical_wheelbase`, capping
+steering at the configured limit. The minimum radius is
+`physical_wheelbase / tan(max_steering_angle)`. An infeasible pivot uses a
+bounded crawl. A stop command remains zero. PX4 receives Speed + Steering.
+The same launcher still supports the original differential SITL configuration.
+
 
 ### Compare the controllers and score one field trial
 

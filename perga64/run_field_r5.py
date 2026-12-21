@@ -18,6 +18,8 @@ PX4_OPTIONS = (
     "standoff_m", "location_margin_m", "source_speed_mps",
 )
 
+ACKERMANN_OPTIONS = ("ackermann_wheelbase_m", "ackermann_max_steer_deg", "ackermann_crawl_mps")
+
 
 def commands(config_path: Path, output: Path, run_id: int, method: str, seed: int,
              duration_s: float, drive: bool) -> tuple[list[str], list[str] | None]:
@@ -67,7 +69,10 @@ def commands(config_path: Path, output: Path, run_id: int, method: str, seed: in
         adapter.append("--request-offboard")
     else:
         raise ValueError("SITL drive requires px4.registered_executable or explicit px4.legacy_offboard=true")
-    for key in PX4_OPTIONS:
+    ackermann = any(key in px4 for key in ACKERMANN_OPTIONS)
+    if ackermann and ("--registered-executable" not in adapter or any(key not in px4 for key in ACKERMANN_OPTIONS)):
+        raise ValueError("Ackermann drive requires all three geometry options and the registered executable")
+    for key in PX4_OPTIONS + (ACKERMANN_OPTIONS if ackermann else ()):
         value = px4[key]
         if type(value) not in (int, float, str) or (isinstance(value, float) and not isfinite(value)):
             raise ValueError(f"invalid px4.{key}")

@@ -51,6 +51,13 @@ class FieldTrialScoreTests(unittest.TestCase):
         self.assertEqual(result["failovers"], [{"former": "ugv-3", "next": "ugv-1", "resume_s": 0.1}])
         self.assertLess(result["pose_pair_coverage"], 1.0)
 
+    def test_ackermann_zero_setpoint_does_not_count_as_motion(self):
+        log = [self.px4[0],
+               event(102, "setpoint", run_id=5, mode_active=True, forward_mps=0.0, steering_normalized=0.0),
+               event(103, "setpoint", run_id=5, mode_active=True, forward_mps=0.2, steering_normalized=-0.5)]
+        result = score(self.fx, [], log, **self.settings)
+        self.assertEqual(result["terminal_to_first_motion_setpoint_s"], 0.3)
+
     def test_preview_only_and_run_id_mismatch(self):
         self.assertEqual(score(self.fx, [], None, **self.settings)["status"], "preview_only")
         with self.assertRaises(ValueError):

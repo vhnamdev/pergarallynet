@@ -8,7 +8,7 @@ import subprocess
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
-from math import isfinite
+from math import atan2, copysign, isfinite, radians, tan
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, monotonic_ns, sleep, time_ns
@@ -40,6 +40,26 @@ class RoverLimits:
         if lower_separation <= self.standoff_m:
             return STOP
         return bounded_setpoint(intent.wheels, self.wheelbase_m, self.wheel_mps, self.yaw_rad_s)
+
+
+@dataclass(frozen=True)
+class AckermannGeometry:
+    axle_spacing_m: float
+    max_steer_rad: float
+    crawl_mps: float
+
+    def from_twist(self, speed: float, yaw_ned: float) -> tuple[float, float]:
+        if yaw_ned == 0.0:
+            return speed, 0.0
+        min_turn_radius = self.axle_spacing_m / tan(self.max_steer_rad)
+        if abs(speed) < self.crawl_mps and abs(speed) < abs(yaw_ned) * min_turn_radius:
+            # A turn-in-place command becomes a short forward arc unless reverse
+            # was requested. A zero twist from the stop guard stays zero.
+            speed = copysign(self.crawl_mps, speed) if speed != 0.0 else self.crawl_mps
+        angle = atan2(self.axle_spacing_m * yaw_ned, abs(speed))
+        if speed < 0.0:
+            angle = -angle
+        return speed, max(-1.0, min(1.0, angle / self.max_steer_rad))
 
 
 def bounded_setpoint(wheels: WheelCommand, track_m: float, wheel_limit: float,
@@ -252,13 +272,16 @@ def main():
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--namespace", required=True, help="Dedicated ROS 2 namespace for R5")
     parser.add_argument("--system-id", type=int, required=True)
-    parser.add_argument("--wheelbase-m", type=float, required=True, help="Measured lateral distance between wheel tracks")
+    parser.add_argument("--wheelbase-m", type=float, required=True, help="Virtual wheel track for the differential policy outputs")
     parser.add_argument("--wheel-limit-mps", type=float, required=True)
     parser.add_argument("--yaw-limit-rad-s", type=float, required=True)
     parser.add_argument("--standoff-m", type=float, required=True, help="Minimum spacing including braking allowance")
     parser.add_argument("--location-margin-m", type=float, required=True, help="Combined position error allowance")
     parser.add_argument("--source-speed-mps", type=float, required=True, help="Upper bound on the source rover's speed")
     parser.add_argument("--log", type=Path, help="Write PX4 setpoints and mode decisions as JSONL")
+    parser.add_argument("--ackermann-wheelbase-m", type=float, help="Physical front-to-rear axle spacing")
+    parser.add_argument("--ackermann-max-steer-deg", type=float, help="Steering limit matching PX4 RA_MAX_STR_ANG")
+    parser.add_argument("--ackermann-crawl-mps", type=float, help="Arc speed for otherwise infeasible pivot commands")
     parser.add_argument("--registered-executable", type=Path, help="Built ROS 2 registered mode executable for SITL")
     parser.add_argument("--request-offboard", action="store_true", help="Request R5 Offboard once from armed Hold")
     args = parser.parse_args()
@@ -272,6 +295,19 @@ def main():
               args.location_margin_m, args.source_speed_mps)
     if not all(isfinite(value) and value > 0 for value in values):
         parser.error("rover geometry, limits and allowances must be finite and positive")
+    ackermann = None
+    steering_values = (args.ackermann_wheelbase_m, args.ackermann_max_steer_deg, args.ackermann_crawl_mps)
+    if any(value is not None for value in steering_values):
+        if args.registered_executable is None:
+            parser.error("Ackermann drive requires the registered PX4 adapter")
+        if not all(value is not None and isfinite(value) and value > 0 for value in steering_values):
+            parser.error("Ackermann drive requires positive finite wheelbase, steering limit and crawl speed")
+        if args.ackermann_max_steer_deg >= 90:
+            parser.error("Ackermann steering limit must be below 90 degrees")
+        if args.ackermann_crawl_mps > min(args.wheel_limit_mps, MAX_WHEEL_SPEED_MPS):
+            parser.error("Ackermann crawl speed exceeds the configured speed limit")
+        ackermann = AckermannGeometry(args.ackermann_wheelbase_m, radians(args.ackermann_max_steer_deg),
+                                      args.ackermann_crawl_mps)
     if args.registered_executable is not None:
         if args.log is None or args.request_offboard:
             parser.error("registered mode requires --log and cannot request Offboard")
@@ -279,9 +315,12 @@ def main():
 
         def from_rejoin(tick):
             intent = read_intent(args.command_file, tick, args.run_id)
-            return limits.setpoint(intent) if intent is not None else None
+            if intent is None:
+                return None
+            twist = limits.setpoint(intent)
+            return ackermann.from_twist(*twist) if ackermann is not None else twist
 
-        raise SystemExit(run_registered(args, from_rejoin))
+        raise SystemExit(run_registered(args, from_rejoin, ackermann=ackermann is not None))
     try:
         context = args.log.open("x", encoding="utf-8", buffering=1) if args.log is not None else nullcontext()
         with context as output:
