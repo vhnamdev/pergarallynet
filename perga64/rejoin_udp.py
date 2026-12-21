@@ -5,9 +5,10 @@ from socket import AF_INET, SOCK_DGRAM, socket
 
 from .footprint import Footprint
 from .rejoin_election import SourceOffer, SourceProbe
-from .rejoin_handshake import PositionBeacon, RejoinAck, RejoinRequest, Session, SourceKeepalive
+from .mission_progress import MissionIndex
+from .rejoin_handshake import MissionProgress, PositionBeacon, RejoinAck, RejoinRequest, Session, SourceKeepalive
 
-Packet = SourceProbe | SourceOffer | RejoinRequest | RejoinAck | PositionBeacon | SourceKeepalive
+Packet = SourceProbe | SourceOffer | RejoinRequest | RejoinAck | PositionBeacon | SourceKeepalive | MissionProgress
 Address = tuple[str, int]
 MAX_PACKET_BYTES = 1024
 
@@ -44,6 +45,11 @@ def encode(packet: Packet) -> bytes:
             fields.extend((mark.tick, mark.x_m, mark.y_m))
             if packet.frame_id is not None:
                 fields.append(packet.frame_id)
+        if isinstance(packet, MissionProgress):
+            fields[0] = "mission_progress"
+            mark, mission = packet.footprint, packet.mission
+            fields.extend((mark.tick, mark.x_m, mark.y_m, packet.frame_id,
+                           mission.plan_id, mission.count, mission.seq))
     return json.dumps([1, *fields], allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -83,6 +89,11 @@ def decode(data: bytes) -> Packet:
             type(value) in (int, float) and -float("inf") < value < float("inf") for value in (x_m, y_m)
         ) and (not frame or isinstance(frame[0], str) and bool(frame[0])):
             return PositionBeacon(session, Footprint(tick, x_m, y_m), frame[0] if frame else None)
+    if kind == "mission_progress" and len(rest) == 8:
+        _, tick, x_m, y_m, frame, plan_id, count, seq = rest
+        if (type(tick) is int and tick >= 0 and isinstance(frame, str) and frame
+                and all(type(v) in (int, float) and -float("inf") < v < float("inf") for v in (x_m, y_m))):
+            return MissionProgress(session, Footprint(tick, x_m, y_m), frame, MissionIndex(plan_id, count, seq))
     raise ValueError("invalid reunion packet payload")
 
 

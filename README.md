@@ -402,6 +402,50 @@ bounded crawl. A stop command remains zero. PX4 receives Speed + Steering.
 The same launcher still supports the original differential SITL configuration.
 
 
+### Resume a preloaded waypoint mission after rejoining
+
+Load the same waypoint mission on all five PX4 instances before the
+trial. From the R5 Perga terminal, pause its local simulated Pixhawk
+while the group continues. Use the same MAVLink endpoint for the two
+commands sequentially.
+
+```bash
+python -m perga64.mission_handoff hold --sitl-only \
+  --link udpin:127.0.0.1:14544 --system-id 5
+```
+
+The Hold command waits for the R5 PX4 heartbeat to confirm the mode. It
+keeps the mission and connections available. Automatic handoff is opt-in for registered Ackermann SITL. Add
+this object to the R5 launcher JSON and use `--drive`:
+
+```json
+"mission_handoff": {
+  "link": "udpin:127.0.0.1:14544",
+  "radius_m": 1.5,
+  "dwell_s": 0.5
+}
+```
+
+Each source terminal also needs `--mission-link` for its own dedicated
+onboard MAVLink 2 connection and `--mission-system-id` for its PX4 ID.
+For the default five PX4 SITL instances, the onboard UDP receive ports
+are 14540–14544. Keep the GCS on its own connection. Install `pymavlink`
+for these Python processes. Use the same shared local pose frame for the
+five vehicles.
+
+Only the selected source sends mission progress during its beacon lease.
+These position samples are used to confirm handoff proximity. The
+controller still receives its ordinary position beacons. R5 requires a
+fresh matching nonzero PX4 mission ID, the same waypoint count, a
+non-backward waypoint and sustained proximity to that source. It closes
+the wheel feed, waits for the adapter to release and PX4 to report armed
+Hold, sets the active waypoint and verifies it through `MISSION_CURRENT`
+before requesting Mission. The terminal ends after verifying Mission mode
+and the selected waypoint. Without keepalives, the source lease expires
+and beacon transmission stops. Other configurations keep the manual
+handoff behavior.
+[PX4 v1.17.0 mission selection implementation](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/mavlink/mavlink_mission.cpp#L692)
+
 ### Compare the controllers and score one field trial
 
 Give each trial a new run ID and pass it to all five terminal processes

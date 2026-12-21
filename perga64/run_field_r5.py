@@ -43,6 +43,9 @@ def commands(config_path: Path, output: Path, run_id: int, method: str, seed: in
         "--duration", str(duration_s), "preview", "--method", method, "--seed", str(seed),
         "--run-id", str(run_id),
     ]
+    handoff = config.get("mission_handoff")
+    if handoff is not None and not drive:
+        raise ValueError("automatic mission handoff requires SITL drive")
     if not drive:
         return terminal, None
     px4 = config.get("px4")
@@ -72,6 +75,18 @@ def commands(config_path: Path, output: Path, run_id: int, method: str, seed: in
     ackermann = any(key in px4 for key in ACKERMANN_OPTIONS)
     if ackermann and ("--registered-executable" not in adapter or any(key not in px4 for key in ACKERMANN_OPTIONS)):
         raise ValueError("Ackermann drive requires all three geometry options and the registered executable")
+    if handoff is not None:
+        if not isinstance(handoff, dict) or not ackermann:
+            raise ValueError("automatic mission handoff requires an Ackermann SITL configuration")
+        endpoint = handoff.get("link")
+        radius, dwell = handoff.get("radius_m", 1.5), handoff.get("dwell_s", 0.5)
+        if (not isinstance(endpoint, str) or not endpoint.startswith("udpin:127.0.0.1:")
+                or any(type(value) not in (int, float) or not isfinite(value) or value <= 0
+                       for value in (radius, dwell)) or dwell < 0.2):
+            raise ValueError("mission handoff requires a dedicated loopback MAVLink link and valid radius/dwell")
+        terminal.extend(("--mission-link", endpoint, "--mission-system-id", str(px4["system_id"]),
+                         "--reunion-radius-m", str(radius), "--reunion-dwell-s", str(dwell),
+                         "--handoff-ready", str(output / "mission-handoff.ready")))
     for key in PX4_OPTIONS + (ACKERMANN_OPTIONS if ackermann else ()):
         value = px4[key]
         if type(value) not in (int, float, str) or (isinstance(value, float) and not isfinite(value)):
@@ -102,7 +117,15 @@ def launch(terminal_args, adapter_args) -> int:
         if adapter_args is not None:
             adapter = subprocess.Popen(adapter_args, start_new_session=True)
         terminal = subprocess.Popen(terminal_args, start_new_session=True)
-        while terminal.poll() is None and (adapter is None or adapter.poll() is None):
+        ready = (Path(terminal_args[terminal_args.index("--handoff-ready") + 1])
+                 if "--handoff-ready" in terminal_args else None)
+        while terminal.poll() is None:
+            if adapter is not None and adapter.poll() is not None:
+                if registered and ready is not None and adapter.returncode == 0 and ready.with_suffix(".pending").is_file():
+                    if not ready.exists():
+                        ready.touch()
+                else:
+                    break
             sleep(0.1)
         if terminal.poll() is None:
             print("R5 PX4 adapter exited before the terminal", file=sys.stderr)

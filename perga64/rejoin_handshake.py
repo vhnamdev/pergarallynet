@@ -5,6 +5,7 @@ from math import isfinite
 from numbers import Integral
 
 from .footprint import BEACON_TICKS, MAX_AGE_TICKS, Footprint
+from .mission_progress import MissionIndex
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,14 @@ class PositionBeacon:
     session: Session
     footprint: Footprint
     frame_id: str | None = None
+
+
+@dataclass(frozen=True)
+class MissionProgress:
+    session: Session
+    footprint: Footprint
+    frame_id: str
+    mission: MissionIndex
 
 
 class BeaconSource:

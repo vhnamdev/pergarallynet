@@ -9,11 +9,14 @@ from random import Random
 from time import monotonic_ns, sleep, time_ns
 
 from .drive_feed import write_intent
+from .footprint import Footprint
 from .mesh_preflight import FOLLOWER, MISSION_ROVERS, load_roster
-from .pose_feed import TICK_NS, read_pose
+from .mission_handoff import MissionHandoff
+from .mission_progress import PROGRESS_MAX_AGE_TICKS, PROGRESS_PERIOD_TICKS, open_mission_link
+from .pose_feed import TICK_NS, read_pose, write_snapshot
 from .rejoin_election import OFFER_TICKS, SOURCE_TIMEOUT_TICKS, SourceElection, SourceOffer, SourceProbe
 from .rejoin_handshake import (
-    BeaconSource, PositionBeacon, RejoinAck, RejoinReceiver, RejoinRequest, SourceKeepalive,
+    BeaconSource, MissionProgress, PositionBeacon, RejoinAck, RejoinReceiver, RejoinRequest, SourceKeepalive,
 )
 from .rejoin_udp import UdpPeer
 
@@ -63,12 +66,14 @@ def log_pose(log, tick, reading, previous_tick):
     return reading.tick
 
 
-def run_source(peer, roster, vehicle_id, pose_path, frame_id, duration, log):
+def run_source(peer, roster, vehicle_id, pose_path, frame_id, duration, log, mission_link=None):
     publisher = None
     last_request_id = 0
     lease_end = 0
     last_pose_tick = None
     for tick, deadline in cycles(duration):
+        if mission_link is not None:
+            mission_link.poll(tick)
         reading = read_pose(pose_path, frame_id, tick)
         last_pose_tick = log_pose(log, tick, reading, last_pose_tick)
         if publisher is not None and tick >= lease_end:
@@ -104,14 +109,23 @@ def run_source(peer, roster, vehicle_id, pose_path, frame_id, duration, log):
                 send(peer, roster, FOLLOWER, beacon, tick, log)
                 log(tick, "beacon_sent", measurement_tick=reading.tick)
 
+            if mission_link is not None and tick % PROGRESS_PERIOD_TICKS == 0:
+                waypoint = mission_link.waypoint(tick, active=True)
+                if waypoint is not None:
+                    mark = Footprint(reading.tick, reading.pose.x_m, reading.pose.y_m)
+                    progress = MissionProgress(publisher.session, mark, frame_id, waypoint[1])
+                    send(peer, roster, FOLLOWER, progress, tick, log)
 
-def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, log, command_out=None, run_id=None):
+
+def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, log, command_out=None, run_id=None, handoff=None, ready_file=None):
     election = SourceElection(FOLLOWER, MISSION_ROVERS, Random(seed), first_round_id=time_ns())
     previous_source = receiver = last_measurement = latest_mark = active_tick = None
     next_discovery = next_keepalive = 0
     last_pose_tick = None
-    pending_beacon = None
+    pending_beacon = progress = None
     for tick, deadline in cycles(duration):
+        if handoff is not None:
+            handoff.link.poll(tick)
         if receiver is None and election.probe is None and tick >= next_discovery:
             probe = election.begin()
             next_discovery = tick + OFFER_TICKS
@@ -127,6 +141,14 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
                 election.on_offer(packet)
             elif receiver is not None and isinstance(packet, RejoinAck):
                 log(tick, receiver.on_ack(packet, tick), source=packet.session.leader_id)
+            elif handoff is not None and receiver is not None and isinstance(packet, MissionProgress):
+                if (packet.session == receiver.session and receiver.ack_tick is not None
+                        and packet.frame_id == frame_id and -1 <= tick - packet.footprint.tick <= PROGRESS_MAX_AGE_TICKS
+                        and (progress is None or packet.footprint.tick > progress.footprint.tick)):
+                    if progress is None or packet.mission != progress.mission:
+                        log(tick, "mission_progress_received", source=packet.session.leader_id,
+                            plan_id=packet.mission.plan_id, seq=packet.mission.seq)
+                    progress = packet
             elif receiver is not None and isinstance(packet, PositionBeacon):
                 if packet.frame_id != frame_id:
                     log(tick, "wrong_frame", source=packet.session.leader_id)
@@ -162,13 +184,23 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             continue
 
         source_id = receiver.session.leader_id
+        if handoff is not None and handoff.target is not None:
+            if tick >= next_keepalive:
+                send(peer, roster, source_id, SourceKeepalive(receiver.session), tick, log)
+                next_keepalive = tick + KEEPALIVE_TICKS
+            result = handoff.advance(tick, progress, ready_file.is_file())
+            if result is not None:
+                target = handoff.target
+                log(tick, result, source=source_id, plan_id=target.plan_id, seq=target.seq)
+                return 0 if result == "mission_resumed" else 1
+            continue
         reference_tick = last_measurement if last_measurement is not None else receiver.ack_tick
         beacon_timed_out = reference_tick is not None and tick - reference_tick >= SOURCE_TIMEOUT_TICKS
         if receiver.timed_out(tick) or beacon_timed_out:
             log(tick, "source_lost", source=source_id)
             log(tick, "hold", reason="source_unavailable")
             previous_source, receiver, last_measurement, active_tick = source_id, None, None, None
-            latest_mark = pending_beacon = None
+            latest_mark = pending_beacon = progress = None
             next_discovery = tick + 1
             if command_out is not None:
                 write_intent(command_out, tick, run_id)
@@ -181,6 +213,12 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             send(peer, roster, source_id, SourceKeepalive(receiver.session), tick, log)
             next_keepalive = tick + KEEPALIVE_TICKS
 
+        if handoff is not None and handoff.observe(tick, progress, reading):
+            target = handoff.target
+            write_snapshot(ready_file.with_suffix(".pending"), {"run_id": run_id})
+            write_intent(command_out, tick, run_id, session_open=False)
+            log(tick, "handoff_hold_requested", source=source_id, plan_id=target.plan_id, seq=target.seq)
+            continue
         if active_tick is not None and (reading is None or tick != active_tick + 1):
             log(tick, "hold", reason="pose_unavailable" if reading is None else "missed_control_tick")
             active_tick = None
@@ -198,6 +236,8 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
         log(tick, "command_preview", source=source_id, policy=decision.source,
             left_mps=decision.command.left_mps, right_mps=decision.command.right_mps,
             pose_tick=reading.tick, cache_ticks=[mark.tick for mark in controller.cache])
+
+    return 1 if handoff is not None else 0
 
 
 def main():
@@ -218,6 +258,12 @@ def main():
     follower.add_argument("--forecaster", type=Path, default=RUNS / "forecaster-seed-1" / "forecaster.pt")
     follower.add_argument("--command-out", type=Path, help="Atomic local wheel-command handoff for a rover adapter")
     follower.add_argument("--run-id", type=int, help="Use the same positive run ID in the rover adapter")
+    for role in (source, follower):
+        role.add_argument("--mission-link", help="Dedicated local MAVLink 2 connection to this rover")
+        role.add_argument("--mission-system-id", type=int)
+    follower.add_argument("--handoff-ready", type=Path)
+    follower.add_argument("--reunion-radius-m", type=float, default=1.5)
+    follower.add_argument("--reunion-dwell-s", type=float, default=0.5)
     args = parser.parse_args()
     if args.duration is not None and (not isfinite(args.duration) or args.duration <= 0):
         parser.error("duration must be finite and positive")
@@ -227,6 +273,14 @@ def main():
         roster = load_roster(args.roster)
     except (ValueError, OSError) as error:
         parser.error(str(error))
+    if args.mission_link is not None and (args.mission_system_id is None or not 1 <= args.mission_system_id <= 255):
+        parser.error("mission link requires the local PX4 system ID")
+    if args.role == "preview" and args.mission_link is not None:
+        if args.handoff_ready is None or args.command_out is None:
+            parser.error("start automatic handoff through the PX4 trial launcher")
+        if not (isfinite(args.reunion_radius_m) and args.reunion_radius_m > 0
+                and isfinite(args.reunion_dwell_s) and args.reunion_dwell_s >= 0.2):
+            parser.error("handoff requires a positive radius and at least 0.2 s of dwell")
     vehicle = args.vehicle_id if args.role == "source" else FOLLOWER
     controller = None
     method = getattr(args, "method", None)
@@ -244,6 +298,8 @@ def main():
         controller = (RejoinController(args.policy_dir, args.forecaster)
                       if method == "pergarallynet" else KalmanRejoinController())
         seed = seed if seed is not None else time_ns()
+    mission_link = open_mission_link(args.mission_link, args.mission_system_id)
+    result = 0
     with UdpPeer(roster[vehicle]) as peer, args.log.open("x", encoding="utf-8", buffering=1) as file:
         def log(tick, event, **details):
             print(json.dumps({"tick": tick, "event": event, "vehicle": vehicle, **details}), file=file)
@@ -252,16 +308,21 @@ def main():
             run_id=run_id, method=method, seed=seed)
         try:
             if controller is None:
-                run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log)
+                run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log, mission_link)
             else:
-                run_follower(peer, roster, args.pose, args.frame_id, args.duration, seed, controller, log,
-                             args.command_out, run_id)
+                handoff = None if mission_link is None else MissionHandoff(
+                    mission_link, args.reunion_radius_m, round(args.reunion_dwell_s * 1e9 / TICK_NS))
+                result = run_follower(peer, roster, args.pose, args.frame_id, args.duration, seed, controller, log,
+                                      args.command_out, run_id, handoff, args.handoff_ready)
         except KeyboardInterrupt:
             pass
         finally:
             if controller is not None and args.command_out is not None:
                 write_intent(args.command_out, time_ns() // TICK_NS, run_id, session_open=False)
             log(time_ns() // TICK_NS, "terminal_stopped")
+            if mission_link is not None:
+                mission_link.close()
+    raise SystemExit(result)
 
 
 if __name__ == "__main__":
