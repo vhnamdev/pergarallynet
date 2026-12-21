@@ -2,49 +2,23 @@
 
 import argparse
 import json
-from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 from random import Random
 from time import monotonic_ns, sleep, time_ns
 
 from .mesh_preflight import FOLLOWER, MISSION_ROVERS, load_roster
+from .pose_feed import TICK_NS, read_pose
 from .rejoin_election import OFFER_TICKS, SOURCE_TIMEOUT_TICKS, SourceElection, SourceOffer, SourceProbe
 from .rejoin_handshake import (
     BeaconSource, PositionBeacon, RejoinAck, RejoinReceiver, RejoinRequest, SourceKeepalive,
 )
 from .rejoin_udp import UdpPeer
-from .simulation import DT, Pose
 
 RUNS = Path(__file__).parent / "runs" / "final-10init"
-TICK_NS = round(DT * 1e9)
-POSE_MAX_AGE_TICKS = 5
 KEEPALIVE_TICKS = 20
 PUBLISH_LEASE_TICKS = 60
 RECEIVE_RESERVE_NS = 20_000_000
-
-
-@dataclass(frozen=True)
-class PoseReading:
-    tick: int
-    pose: Pose
-    yaw_rate_rad_s: float
-
-
-def read_pose(path: Path, frame_id: str, tick: int) -> PoseReading | None:
-    """Read an atomically replaced pose snapshot in the configured shared frame."""
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(value, dict) or value.get("frame_id") != frame_id:
-            return None
-        stamp = value["tick"]
-        values = [value[key] for key in ("x_m", "y_m", "heading_rad", "yaw_rate_rad_s")]
-        if (type(stamp) is not int or not 0 <= tick - stamp <= POSE_MAX_AGE_TICKS
-                or not all(type(number) in (int, float) and isfinite(number) for number in values)):
-            return None
-    except (OSError, ValueError, KeyError, OverflowError):
-        return None
-    return PoseReading(stamp, Pose(*values[:3]), values[3])
 
 
 def cycles(duration_s):

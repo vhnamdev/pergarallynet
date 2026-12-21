@@ -242,7 +242,30 @@ The tick is the sample's Unix time in tenths of a second
 and axes. Heading and yaw rate are counterclockwise, in radians and radians
 per second. Use synchronized clocks. A pose older than 0.5 s, stamped in the
 future, or in another frame is not used. The on-board pose producer and the
-actuator interface are separate integrations.
+actuator interface run separately from the reunion protocol.
+
+### Feed the terminal from Pixhawk telemetry
+
+On each Pi, point the pose bridge at a dedicated UDP output of the existing
+MAVLink route. Use that rover's autopilot system ID. Use the same surveyed
+latitude and longitude origin on all five Pis. The coordinates below are an
+example origin.
+
+```bash
+python -m pip install pymavlink==2.4.50
+python -m perga64.mavlink_pose --mavlink udpin:127.0.0.1:14610 --system-id 5 \
+  --latitude 35.0 --longitude 128.0 --output /tmp/pose.json
+```
+
+The command prints the generated frame ID. Pass that ID and the same pose
+file to `mesh_rejoin` on that Pi. The bridge receives `GLOBAL_POSITION_INT`,
+`ATTITUDE`, `GPS_RAW_INT`, and `SYSTEM_TIME`. It uses the fused horizontal
+position, converts yaw to the shared east-north frame, and derives the
+measurement tick from the autopilot's UTC and boot timestamps. It clears
+the usable pose when the fix, clock or pose pair becomes invalid. It sends
+no MAVLink packets and needs an incoming stream already configured.
+Verify message availability, pose age, and frame directions on the actual
+vehicle before using the output for an experiment.
 
 ## Rendering the videos
 

@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from .footprint import Footprint
-from .mesh_rejoin import POSE_MAX_AGE_TICKS, PUBLISH_LEASE_TICKS, PoseReading, read_pose, run_source
+from .mesh_rejoin import PUBLISH_LEASE_TICKS, run_source
+from .pose_feed import POSE_MAX_AGE_TICKS, PoseReading, read_pose
 from .rejoin_handshake import PositionBeacon, RejoinRequest, Session, SourceKeepalive
 from .rejoin_udp import decode, encode
 from .simulation import Pose
