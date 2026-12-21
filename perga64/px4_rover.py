@@ -1,0 +1,198 @@
+"""Publish R5 speed and yaw-rate setpoints to a namespaced PX4 1.17 differential rover."""
+
+import argparse
+import json
+import re
+from contextlib import nullcontext
+from dataclasses import dataclass
+from math import isfinite
+from pathlib import Path
+from time import monotonic_ns, time_ns
+
+from .drive_feed import DriveIntent, read_intent
+from .pose_feed import TICK_NS
+from .simulation import MAX_WHEEL_SPEED_MPS
+
+STATUS_MAX_AGE_NS = 600_000_000
+PRIME_NS = 1_200_000_000
+MODE_TIMEOUT_NS = 3_000_000_000
+STOP = (0.0, 0.0)
+
+
+@dataclass(frozen=True)
+class RoverLimits:
+    wheelbase_m: float
+    wheel_mps: float
+    yaw_rad_s: float
+    standoff_m: float
+    location_margin_m: float
+    source_speed_mps: float
+
+    def setpoint(self, intent: DriveIntent) -> tuple[float, float]:
+        if not intent.pursuing:
+            return STOP
+        lower_separation = (intent.separation_m - self.location_margin_m
+                            - self.source_speed_mps * intent.source_age_s)
+        if lower_separation <= self.standoff_m:
+            return STOP
+        left, right = intent.wheels.left_mps, intent.wheels.right_mps
+        forward = (left + right) / 2
+        yaw_ned = (left - right) / self.wheelbase_m
+        if not isfinite(yaw_ned):
+            return STOP
+        scale = max(1.0, max(abs(left), abs(right)) / min(self.wheel_mps, MAX_WHEEL_SPEED_MPS),
+                    abs(yaw_ned) / self.yaw_rad_s)
+        return forward / scale, yaw_ned / scale
+
+
+def run_ros(args, limits: RoverLimits, output) -> None:
+    import rclpy
+    from px4_msgs.msg import OffboardControlMode, RoverAttitudeSetpoint, RoverRateSetpoint
+    from px4_msgs.msg import RoverSpeedSetpoint, VehicleCommand, VehicleStatus
+    from rclpy.executors import ExternalShutdownException
+    from rclpy.node import Node
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+
+    def audit(event, **details):
+        if output is not None:
+            print(json.dumps({"tick": time_ns() // TICK_NS, "run_id": args.run_id,
+                              "event": event, **details}), file=output)
+
+    class Bridge(Node):
+        def __init__(self):
+            super().__init__("perga_r5_rover_bridge")
+            prefix = f"/{args.namespace}/fmu"
+            qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
+                             durability=DurabilityPolicy.VOLATILE)
+            self.mode = self.create_publisher(OffboardControlMode, f"{prefix}/in/offboard_control_mode", qos)
+            self.speed = self.create_publisher(RoverSpeedSetpoint, f"{prefix}/in/rover_speed_setpoint", qos)
+            self.rate = self.create_publisher(RoverRateSetpoint, f"{prefix}/in/rover_rate_setpoint", qos)
+            self.attitude = self.create_publisher(RoverAttitudeSetpoint, f"{prefix}/in/rover_attitude_setpoint", qos)
+            self.command = self.create_publisher(VehicleCommand, f"{prefix}/in/vehicle_command", qos)
+            self.create_subscription(VehicleStatus, f"{prefix}/out/vehicle_status_v1", self.on_status, qos)
+            self.status = None
+            self.status_ns = 0
+            self.primed_ns = self.requested_ns = None
+            self.offboard = self.latched = False
+            self.create_timer(0.1, self.cycle)
+
+        def on_status(self, status):
+            if status.system_id == args.system_id and status.vehicle_type == VehicleStatus.VEHICLE_TYPE_ROVER:
+                if self.status is not None and status.timestamp < self.status.timestamp:
+                    self.halt("PX4 timestamp moved backwards")
+                self.status, self.status_ns = status, monotonic_ns()
+
+        def setpoints(self, forward, yaw_ned):
+            timestamp = self.get_clock().now().nanoseconds // 1_000
+            self.attitude.publish(RoverAttitudeSetpoint(timestamp=timestamp, yaw_setpoint=float("nan")))
+            self.speed.publish(RoverSpeedSetpoint(timestamp=timestamp, speed_body_x=forward, speed_body_y=float("nan")))
+            self.rate.publish(RoverRateSetpoint(timestamp=timestamp, yaw_rate_setpoint=yaw_ned))
+            audit("setpoint", forward_mps=forward, yaw_ned_rad_s=yaw_ned, offboard=self.offboard)
+
+        def heartbeat(self):
+            timestamp = self.get_clock().now().nanoseconds // 1_000
+            self.mode.publish(OffboardControlMode(timestamp=timestamp, velocity=True))
+
+        def halt(self, reason):
+            if not self.latched:
+                if self.offboard and self.status is not None and self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD:
+                    self.setpoints(*STOP)
+                self.latched = True
+                self.get_logger().warning(f"Setpoint stream stopped: {reason}")
+                audit("stream_stopped", reason=reason)
+
+        def cycle(self):
+            if self.latched:
+                return
+            now = monotonic_ns()
+            status = self.status
+            healthy = (status is not None and now - self.status_ns <= STATUS_MAX_AGE_NS
+                       and status.arming_state == VehicleStatus.ARMING_STATE_ARMED and not status.failsafe)
+            intent = read_intent(args.command_file, time_ns() // TICK_NS, args.run_id)
+            if not healthy or intent is None:
+                if self.offboard or self.requested_ns is not None:
+                    self.halt("vehicle status or local command unavailable")
+                self.primed_ns = None
+                return
+            if status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD:
+                if self.primed_ns is None or now - self.primed_ns < PRIME_NS:
+                    self.halt("Offboard was entered without a primed R5 bridge")
+                    return
+                if not self.offboard:
+                    self.get_logger().info("R5 entered Offboard")
+                    audit("offboard_entered")
+                self.offboard = True
+                self.setpoints(*limits.setpoint(intent))
+                self.heartbeat()
+                return
+            if self.offboard:
+                self.halt("PX4 left Offboard")
+                return
+            if self.requested_ns is not None and now - self.requested_ns >= MODE_TIMEOUT_NS:
+                self.halt("PX4 did not confirm Offboard")
+                return
+            if status.nav_state != VehicleStatus.NAVIGATION_STATE_AUTO_LOITER or limits.setpoint(intent) == STOP:
+                self.primed_ns = None
+                return
+            if self.primed_ns is None:
+                self.primed_ns = now
+            self.setpoints(*STOP)
+            self.heartbeat()
+            if args.request_offboard and self.requested_ns is None and now - self.primed_ns >= PRIME_NS:
+                timestamp = self.get_clock().now().nanoseconds // 1_000
+                self.command.publish(VehicleCommand(timestamp=timestamp, command=VehicleCommand.VEHICLE_CMD_DO_SET_MODE,
+                                                   param1=1.0, param2=6.0, target_system=args.system_id,
+                                                   target_component=1, source_system=args.system_id,
+                                                   source_component=191, from_external=True))
+                self.requested_ns = now
+                self.get_logger().info("Requested Offboard for the armed R5 in Hold")
+                audit("offboard_requested", system_id=args.system_id)
+
+    rclpy.init()
+    node = Bridge()
+    audit("bridge_started", namespace=args.namespace, system_id=args.system_id)
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        if rclpy.ok():
+            node.halt("bridge shutdown")
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--command-file", type=Path, required=True)
+    parser.add_argument("--run-id", type=int, required=True)
+    parser.add_argument("--namespace", required=True, help="Dedicated ROS 2 namespace for R5")
+    parser.add_argument("--system-id", type=int, required=True)
+    parser.add_argument("--wheelbase-m", type=float, required=True, help="Measured lateral distance between wheel tracks")
+    parser.add_argument("--wheel-limit-mps", type=float, required=True)
+    parser.add_argument("--yaw-limit-rad-s", type=float, required=True)
+    parser.add_argument("--standoff-m", type=float, required=True, help="Minimum spacing including braking allowance")
+    parser.add_argument("--location-margin-m", type=float, required=True, help="Combined position error allowance")
+    parser.add_argument("--source-speed-mps", type=float, required=True, help="Upper bound on the source rover's speed")
+    parser.add_argument("--log", type=Path, help="Write PX4 setpoints and mode decisions as JSONL")
+    parser.add_argument("--request-offboard", action="store_true", help="Request R5 Offboard once from armed Hold")
+    args = parser.parse_args()
+    if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]*", args.namespace):
+        parser.error("provide a single nonempty ROS namespace for R5")
+    if args.run_id <= 0 or not 1 <= args.system_id <= 255:
+        parser.error("run ID and PX4 system ID must be positive, and system ID must be at most 255")
+    values = (args.wheelbase_m, args.wheel_limit_mps, args.yaw_limit_rad_s, args.standoff_m,
+              args.location_margin_m, args.source_speed_mps)
+    if not all(isfinite(value) and value > 0 for value in values):
+        parser.error("rover geometry, limits and allowances must be finite and positive")
+    try:
+        context = args.log.open("x", encoding="utf-8", buffering=1) if args.log is not None else nullcontext()
+        with context as output:
+            run_ros(args, RoverLimits(*values), output)
+    except ImportError as error:
+        parser.error(f"source ROS 2 and the matching PX4 v1.17 px4_msgs workspace: {error}")
+
+
+if __name__ == "__main__":
+    main()

@@ -7,6 +7,7 @@ from pathlib import Path
 from random import Random
 from time import monotonic_ns, sleep, time_ns
 
+from .drive_feed import write_intent
 from .mesh_preflight import FOLLOWER, MISSION_ROVERS, load_roster
 from .pose_feed import TICK_NS, read_pose
 from .rejoin_election import OFFER_TICKS, SOURCE_TIMEOUT_TICKS, SourceElection, SourceOffer, SourceProbe
@@ -92,9 +93,9 @@ def run_source(peer, roster, vehicle_id, pose_path, frame_id, duration, log):
                 log(tick, "beacon_sent", measurement_tick=reading.tick)
 
 
-def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, log):
+def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, log, command_out=None, run_id=None):
     election = SourceElection(FOLLOWER, MISSION_ROVERS, Random(seed), first_round_id=time_ns())
-    previous_source = receiver = last_measurement = active_tick = None
+    previous_source = receiver = last_measurement = latest_mark = active_tick = None
     next_discovery = next_keepalive = 0
     for tick, deadline in cycles(duration):
         if receiver is None and election.probe is None and tick >= next_discovery:
@@ -118,7 +119,8 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
                 log(tick, event, source=packet.session.leader_id, measurement_tick=packet.footprint.tick)
                 if mark is not None:
                     marks.append(mark)
-                    last_measurement = max(last_measurement or mark.tick, mark.tick)
+                    if last_measurement is None or mark.tick > last_measurement:
+                        last_measurement, latest_mark = mark.tick, mark
 
         if receiver is None and election.probe is not None and tick >= next_discovery:
             session = election.choose(previous_source=previous_source)
@@ -129,6 +131,8 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
                 receiver = RejoinReceiver(session, start_tick=tick)
                 log(tick, "source_selected", source=session.leader_id, request_id=session.request_id)
         if receiver is None:
+            if command_out is not None:
+                write_intent(command_out, tick, run_id)
             continue
 
         source_id = receiver.session.leader_id
@@ -138,7 +142,10 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             log(tick, "source_lost", source=source_id)
             log(tick, "hold", reason="source_unavailable")
             previous_source, receiver, last_measurement, active_tick = source_id, None, None, None
+            latest_mark = None
             next_discovery = tick + 1
+            if command_out is not None:
+                write_intent(command_out, tick, run_id)
             continue
         request = receiver.request(tick)
         if request is not None:
@@ -152,12 +159,16 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             log(tick, "hold", reason="pose_unavailable" if reading is None else "missed_control_tick")
             active_tick = None
         if reading is None or (active_tick is None and not marks):
+            if command_out is not None:
+                write_intent(command_out, tick, run_id)
             continue
         if active_tick is None:
             controller.reset()
             log(tick, "preview_started", source=source_id)
         decision = controller.step(tick, reading.pose, reading.yaw_rate_rad_s, marks)
         active_tick = tick
+        if command_out is not None:
+            write_intent(command_out, tick, run_id, decision.command, pose=reading, mark=latest_mark)
         log(tick, "command_preview", source=source_id, policy=decision.source,
             left_mps=decision.command.left_mps, right_mps=decision.command.right_mps,
             pose_tick=reading.tick, cache_ticks=[mark.tick for mark in controller.cache])
@@ -177,6 +188,8 @@ def main():
     follower.add_argument("--seed", type=int)
     follower.add_argument("--policy-dir", type=Path, default=RUNS / "policy-seed-1")
     follower.add_argument("--forecaster", type=Path, default=RUNS / "forecaster-seed-1" / "forecaster.pt")
+    follower.add_argument("--command-out", type=Path, help="Atomic local wheel-command handoff for a rover adapter")
+    follower.add_argument("--run-id", type=int, help="Use the same positive run ID in the rover adapter")
     args = parser.parse_args()
     if args.duration is not None and (not isfinite(args.duration) or args.duration <= 0):
         parser.error("duration must be finite and positive")
@@ -188,6 +201,10 @@ def main():
         parser.error(str(error))
     vehicle = args.vehicle_id if args.role == "source" else FOLLOWER
     controller = None
+    run_id = getattr(args, "run_id", None)
+    if run_id is not None and run_id <= 0:
+        parser.error("run ID must be positive")
+    run_id = run_id or time_ns()
     if args.role == "preview":
         import torch
 
@@ -199,15 +216,18 @@ def main():
         def log(tick, event, **details):
             print(json.dumps({"tick": tick, "event": event, "vehicle": vehicle, **details}), file=file)
 
-        log(time_ns() // TICK_NS, "terminal_started", role=args.role, frame_id=args.frame_id)
+        log(time_ns() // TICK_NS, "terminal_started", role=args.role, frame_id=args.frame_id, run_id=run_id)
         try:
             if controller is None:
                 run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log)
             else:
-                run_follower(peer, roster, args.pose, args.frame_id, args.duration, args.seed, controller, log)
+                run_follower(peer, roster, args.pose, args.frame_id, args.duration, args.seed, controller, log,
+                             args.command_out, run_id)
         except KeyboardInterrupt:
             pass
         finally:
+            if controller is not None and args.command_out is not None:
+                write_intent(args.command_out, time_ns() // TICK_NS, run_id, session_open=False)
             log(time_ns() // TICK_NS, "terminal_stopped")
 
 

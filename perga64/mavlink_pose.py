@@ -94,14 +94,18 @@ class PoseDecoder:
         else:
             self._clock = (message.time_boot_ms, offset_ns, received_ns)
 
-    def snapshot(self, now_ns: int) -> dict | None:
-        if self._clock is None or self._fix is None or self._position is None or self._attitude is None:
-            return None
-        _, offset_ns, clock_received_ns = self._clock
+    def clock_and_fix_valid(self, now_ns: int) -> bool:
+        if self._clock is None or self._fix is None:
+            return False
+        _, _, clock_received_ns = self._clock
         fix_received_ns, has_fix = self._fix
-        if (not has_fix or not 0 <= now_ns - fix_received_ns <= MAX_FIX_AGE_NS
-                or not 0 <= now_ns - clock_received_ns <= MAX_CLOCK_AGE_NS):
+        return (has_fix and 0 <= now_ns - fix_received_ns <= MAX_FIX_AGE_NS
+                and 0 <= now_ns - clock_received_ns <= MAX_CLOCK_AGE_NS)
+
+    def snapshot(self, now_ns: int) -> dict | None:
+        if not self.clock_and_fix_valid(now_ns) or self._position is None or self._attitude is None:
             return None
+        _, offset_ns, _ = self._clock
         position, attitude = self._position, self._attitude
         if abs(position.time_boot_ms - attitude.time_boot_ms) > MAX_POSE_PAIR_MS:
             return None
@@ -137,6 +141,9 @@ def publish(connection, decoder: PoseDecoder, output: Path, duration_s: float | 
             if message is not None:
                 decoder.ingest(message, now_ns)
             current = decoder.snapshot(now_ns)
+            if (current is None and previous is not None and decoder.clock_and_fix_valid(now_ns)
+                    and 0 <= now_ns - previous["tick"] * TICK_NS <= MAX_POSE_AGE_NS):
+                continue
             if current != previous:
                 write_snapshot(output, current or unavailable)
                 previous = current

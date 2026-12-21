@@ -262,10 +262,51 @@ file to `mesh_rejoin` on that Pi. The bridge receives `GLOBAL_POSITION_INT`,
 `ATTITUDE`, `GPS_RAW_INT`, and `SYSTEM_TIME`. It uses the fused horizontal
 position, converts yaw to the shared east-north frame, and derives the
 measurement tick from the autopilot's UTC and boot timestamps. It clears
-the usable pose when the fix, clock or pose pair becomes invalid. It sends
+the usable pose when the fix or clock becomes invalid. A transient mismatch
+in position and attitude leaves the last valid pose available only within
+the existing freshness limit. It sends
 no MAVLink packets and needs an incoming stream already configured.
 Verify message availability, pose age, and frame directions on the actual
 vehicle before using the output for an experiment.
+
+### Optional R5 adapter for a PX4 v1.17 differential rover
+
+The local command file is opt-in. Use a new run ID per experiment and pass
+the same ID to both processes. R1--R4 continue to run the original mission
+and only use the beacon source command.
+
+```bash
+python -m perga64.mesh_rejoin --roster mesh-roster.json --frame-id "$ROVER_FRAME_ID" \
+  --pose /tmp/pose.json --log ugv-5-rejoin.jsonl --duration 75 \
+  preview --run-id "$EXPERIMENT_RUN_ID" --command-out /tmp/perga-r5-command.json
+```
+
+Build and source ROS 2 with `px4_msgs` matching the firmware. The adapter
+targets a dedicated R5 namespace and verifies the PX4 system ID and rover
+type from `VehicleStatus`. Test against an isolated ROS peer first. Use the
+measured R5 wheel track and speed limits. Set the standoff to include the
+measured braking allowance, and the position margin to cover the combined
+position error of R5 and the source rover.
+
+```bash
+python -m perga64.px4_rover --command-file /tmp/perga-r5-command.json \
+  --run-id "$EXPERIMENT_RUN_ID" --namespace "$R5_DDS_NAMESPACE" --system-id "$R5_SYSTEM_ID" \
+  --wheelbase-m "$R5_TRACK_M" --wheel-limit-mps "$R5_WHEEL_LIMIT_MPS" \
+  --yaw-limit-rad-s "$R5_YAW_LIMIT_RAD_S" --standoff-m "$R5_STANDOFF_M" \
+  --location-margin-m "$PAIR_POSITION_MARGIN_M" --source-speed-mps "$SOURCE_SPEED_BOUND_MPS" \
+  --log ugv-5-px4-setpoints.jsonl
+```
+
+When a fresh command is available and R5 is armed in Hold, the adapter
+primes with zero speed and yaw rate. After priming, the operator can select
+Offboard. The optional `--request-offboard` flag lets the terminal request
+that mode once for R5. The adapter sends no arm command. In Offboard, it
+uses `RoverSpeedSetpoint` and `RoverRateSetpoint`. It stops feeding Offboard
+if the local command file expires or the vehicle leaves Offboard. A
+temporary loss of a beacon source yields zero setpoints during reselection.
+Confirm the actual firmware version, namespace, braking response and
+Offboard-loss action on one rover before an enabled run.
+[PX4 v1.17 Offboard documentation](https://docs.px4.io/v1.17/en/flight_modes/offboard)
 
 ## Rendering the videos
 
