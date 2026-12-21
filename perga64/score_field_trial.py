@@ -103,8 +103,12 @@ def score(follower, mission_logs, px4, *, radius_m, dwell_ticks, horizon_ticks, 
     if px4 is not None:
         if px4[0]["event"] != "bridge_started" or any(row.get("run_id") != run_id for row in px4):
             raise ValueError("PX4 log must have a bridge header and matching run ID")
-    motion = next((row["tick"] for row in (px4 or []) if row["event"] == "setpoint" and row.get("offboard")
-                   and (row["forward_mps"] != 0 or row["yaw_ned_rad_s"] != 0) and start <= row["tick"] <= deadline), None)
+    motion = next((
+        row["tick"] for row in (px4 or [])
+        if row["event"] == "setpoint" and (row.get("mode_active") or row.get("offboard"))
+        and (row["forward_mps"] != 0 or row["yaw_ned_rad_s"] != 0)
+        and start <= row["tick"] <= deadline
+    ), None)
     outcomes.update(terminal_to_first_motion_setpoint_s=elapsed(start, motion),
                     terminal_to_reunion_s=None, motion_setpoint_to_reunion_s=None,
                     reunion_source=None, min_separation_m=None, pose_pair_coverage=None,

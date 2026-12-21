@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>perga_px4_sitl</name>
+  <version>0.1.0</version>
+  <description>Registered PX4 rover mode for PergaRallyNet SITL trials</description>
+  <maintainer email="maintainer@pergarallynet.invalid">PergaRallyNet</maintainer>
+  <license>NOASSERTION</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>px4_msgs</depend>
+  <depend>px4_ros2_cpp</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

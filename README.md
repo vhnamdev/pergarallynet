@@ -289,65 +289,69 @@ includes `SYSTEM_TIME` in its Onboard stream profile.
 [PX4 MAVLink profiles](https://docs.px4.io/v1.17/en/peripherals/mavlink_peripherals) ·
 [PX4 v1.17.0 stream defaults](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/mavlink/mavlink_main.cpp#L1474)
 
-### Optional R5 adapter for a PX4 v1.17 differential rover
-
-The local command file is opt-in. Use a new run ID per experiment and pass
-the same ID to both processes. R1--R4 continue to run the original mission
-and only use the beacon source command.
-
-```bash
-python -m perga64.mesh_rejoin --roster mesh-roster.json --frame-id "$ROVER_FRAME_ID" \
-  --pose /tmp/pose.json --log ugv-5-rejoin.jsonl --duration 75 \
-  preview --run-id "$EXPERIMENT_RUN_ID" --command-out /tmp/perga-r5-command.json
-```
-
-Build and source ROS 2 with `px4_msgs` matching the firmware. The adapter
-targets a dedicated R5 namespace and verifies the PX4 system ID and rover
-type from `VehicleStatus`. Test against an isolated ROS peer first. Use the
-measured R5 wheel track and speed limits. Set the standoff to include the
-measured braking allowance, and the position margin to cover the combined
-position error of R5 and the source rover.
-
-```bash
-python -m perga64.px4_rover --command-file /tmp/perga-r5-command.json \
-  --run-id "$EXPERIMENT_RUN_ID" --namespace "$R5_DDS_NAMESPACE" --system-id "$R5_SYSTEM_ID" \
-  --wheelbase-m "$R5_TRACK_M" --wheel-limit-mps "$R5_WHEEL_LIMIT_MPS" \
-  --yaw-limit-rad-s "$R5_YAW_LIMIT_RAD_S" --standoff-m "$R5_STANDOFF_M" \
-  --location-margin-m "$PAIR_POSITION_MARGIN_M" --source-speed-mps "$SOURCE_SPEED_BOUND_MPS" \
-  --log ugv-5-px4-setpoints.jsonl
-```
-
-When a fresh command is available and R5 is armed in Hold, the adapter
-primes with zero speed and yaw rate. After priming, the operator can select
-Offboard. The optional `--request-offboard` flag lets the terminal request
-that mode once for R5. The adapter sends no arm command. In Offboard, it
-uses `RoverSpeedSetpoint` and `RoverRateSetpoint`. It stops feeding Offboard
-if the local command file expires or the vehicle leaves Offboard. A
-temporary loss of a beacon source yields zero setpoints during reselection.
-Confirm the actual firmware version, namespace, braking response and
-Offboard-loss action on one rover before an enabled run.
-[PX4 v1.17 Offboard documentation](https://docs.px4.io/v1.17/en/flight_modes/offboard)
-
-### Start one R5 trial from a single terminal
+### R5 preview and PX4 SITL
 
 Use a local R5 JSON configuration with `roster`, `pose` and `frame_id`.
-Paths are relative to that file. For an enabled trial, put the namespace,
-system ID and measured limits under `px4` using the previous command's
-argument names with underscores instead of hyphens. The optional
-`px4.python` field sets the Python interpreter for the ROS 2 process.
-R1--R4 still run their own source terminals and use the same trial run ID.
+Paths are relative to that file. Start one trial from the R5 terminal.
+R1--R4 run their source terminals with the same run ID.
 
 ```bash
 python -m perga64.run_field_r5 --config r5.json --output "$TRIAL_FOLDER" \
   --run-id "$EXPERIMENT_RUN_ID" --method pergarallynet --seed 7
 ```
 
-The launcher creates a new output directory and records the run manifest
-and terminal log. It runs in preview mode by default. After validating
-the R5 hardware configuration, add `--drive` to start the PX4 adapter
-and request Offboard from the armed rover's Hold state. The launcher then
-saves the adapter log alongside the terminal log. Stopping the launcher
-also closes its terminal and adapter processes.
+Preview is the default and records the run manifest and the R5 terminal
+log. Actuation is currently enabled only for simulation. For stock PX4
+v1.17.0 SITL, use the registered Speed + Rate rover mode under
+[ros2/perga_px4_sitl](ros2/perga_px4_sitl). The built-in differential rover
+Offboard velocity path computes its own rover setpoints from a trajectory
+setpoint and overwrote the direct wheel-derived commands in Gazebo.
+The old adapter is preserved for reproducing that behavior with explicit
+`px4.legacy_offboard: true`.
+[PX4 v1.17.0 differential Offboard implementation](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/rover_differential/DifferentialDriveModes/DifferentialOffboardMode/DifferentialOffboardMode.cpp#L72)
+
+For the registered mode, build with ROS 2 Jazzy, PX4 `px4_msgs`
+(`release/1.17`, verified at `86d8239e962f6939e05c3737784f60c02fa884db`)
+and `px4-ros2-interface-lib`
+(`release/1.17`, verified at `b6d52ad120f68fbe82c9039f85e52c2a8d868083`).
+Source the dependencies' install scripts, then run from the repository:
+
+```bash
+colcon build --base-paths ros2 --packages-select perga_px4_sitl
+source install/setup.bash
+```
+
+Run Gazebo PX4 v1.17.0 `gz_r1_rover` and the uXRCE-DDS Agent in an
+isolated ROS domain. Use the simulated R5 namespace and PX4 system ID.
+In the R5 JSON, set `px4.sitl_only` to `true` and
+`px4.registered_executable` to the absolute path of the built
+`registered_rover` binary under `install/perga_px4_sitl/lib/perga_px4_sitl/`.
+Add the following values to `px4` using the simulated rover's limits.
+
+| Field | Meaning |
+| --- | --- |
+| `namespace`, `system_id` | Simulator DDS namespace and PX4 vehicle ID |
+| `wheelbase_m` | Lateral distance between wheel tracks |
+| `wheel_limit_mps`, `yaw_limit_rad_s` | Wheel and yaw-rate limits |
+| `standoff_m`, `location_margin_m` | Minimum spacing and combined position error margin |
+| `source_speed_mps` | Upper bound on beacon source speed |
+
+Arm the simulated rover in Hold, then add `--drive` to the same launcher
+command. The adapter requests the registered mode when it has a fresh
+nonzero command for the armed rover. Temporary beacon loss gives zero
+setpoints while R5 searches for another source. Closing or expiring the
+local command feed causes the mode to latch at zero and request Hold once
+the measured horizontal speed stays below 0.07 m/s for 0.4 s. The adapter
+logs mode requests, actual activation, setpoints, and stream stop in
+`ugv-5-px4-setpoints.jsonl`.
+[PX4 ROS 2 Control Interface](https://docs.px4.io/v1.17/en/ros2/px4_ros2_control_interface)
+
+A separate fault test killed the registered mode process while the rover
+was moving. Stock PX4 v1.17.0 left the external mode and entered Return
+with the rover still moving. The controlled stop above requires the
+registered process to remain alive. Confirm an autopilot-side stop on
+loss of the companion computer before enabling field actuation.
+[PX4 v1.17.0 mode fallback implementation](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/commander/failsafe/failsafe.cpp#L659)
 
 ### Compare the controllers and score one field trial
 
@@ -371,7 +375,7 @@ python -m perga64.score_field_trial \
 ```
 
 The score reports discovery and failover times, time to the first nonzero
-Offboard setpoint, and time to sustained reunion. It estimates separation
+setpoint in the active PX4 mode, and time to sustained reunion. It estimates separation
 using contemporaneous local pose samples from R5 and the active source,
 with interpolation only across short gaps. A source change restarts the
 dwell timer. The default horizon is 75 s from the terminal trigger.

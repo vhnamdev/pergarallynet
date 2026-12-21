@@ -37,8 +37,20 @@ class R5LauncherTests(unittest.TestCase):
                               "wheel_limit_mps": .4, "yaw_limit_rad_s": 1.0, "standoff_m": 1.0,
                               "location_margin_m": .5, "source_speed_mps": .3}
         self.config.write_text(json.dumps(self.values))
+        with self.assertRaisesRegex(ValueError, "sitl_only"):
+            commands(self.config, self.output, 51, "pergarallynet", 7, 75.0, True)
+        self.values["px4"]["sitl_only"] = True
+        self.config.write_text(json.dumps(self.values))
+        with self.assertRaisesRegex(ValueError, "registered_executable"):
+            commands(self.config, self.output, 51, "pergarallynet", 7, 75.0, True)
+        executable = self.root / "registered_rover"
+        executable.touch(mode=0o700)
+        self.values["px4"]["registered_executable"] = executable.name
+        self.config.write_text(json.dumps(self.values))
         terminal, adapter = commands(self.config, self.output, 51, "pergarallynet", 7, 75.0, True)
         self.assertEqual(terminal[terminal.index("--run-id") + 1], adapter[adapter.index("--run-id") + 1])
         self.assertEqual(terminal[terminal.index("--command-out") + 1],
                          adapter[adapter.index("--command-file") + 1])
-        self.assertIn("--request-offboard", adapter)
+        self.assertNotIn("--request-offboard", adapter)
+        self.assertIn(str(executable), adapter)
+        self.assertIn("--sitl-only", adapter)

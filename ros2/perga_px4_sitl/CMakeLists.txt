@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.16)
+project(perga_px4_sitl)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(px4_msgs REQUIRED)
+find_package(px4_ros2_cpp REQUIRED)
+
+add_executable(registered_rover registered_rover.cpp)
+target_compile_features(registered_rover PRIVATE cxx_std_17)
+ament_target_dependencies(registered_rover rclcpp px4_msgs px4_ros2_cpp)
+install(TARGETS registered_rover DESTINATION lib/${PROJECT_NAME})
+ament_package()

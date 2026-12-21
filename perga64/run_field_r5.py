@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -45,6 +46,8 @@ def commands(config_path: Path, output: Path, run_id: int, method: str, seed: in
     px4 = config.get("px4")
     if not isinstance(px4, dict) or any(key not in px4 for key in PX4_OPTIONS):
         raise ValueError("drive requires all R5 PX4 parameters in the px4 configuration object")
+    if px4.get("sitl_only") is not True:
+        raise ValueError("PX4 actuation requires px4.sitl_only=true for simulation")
     interpreter = px4.get("python", sys.executable)
     if not isinstance(interpreter, str) or not interpreter:
         raise ValueError("px4.python must be a Python executable path")
@@ -52,8 +55,18 @@ def commands(config_path: Path, output: Path, run_id: int, method: str, seed: in
     terminal.extend(("--command-out", intent_path))
     adapter = [
         interpreter, "-m", "perga64.px4_rover", "--command-file", intent_path,
-        "--run-id", str(run_id), "--log", str(output / "ugv-5-px4-setpoints.jsonl"), "--request-offboard",
+        "--run-id", str(run_id), "--log", str(output / "ugv-5-px4-setpoints.jsonl"), "--sitl-only",
     ]
+    executable = px4.get("registered_executable")
+    if isinstance(executable, str) and executable:
+        executable = (config_path.parent / executable).resolve()
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise ValueError("px4.registered_executable must be an executable file")
+        adapter.extend(("--registered-executable", str(executable)))
+    elif px4.get("legacy_offboard") is True and executable is None:
+        adapter.append("--request-offboard")
+    else:
+        raise ValueError("SITL drive requires px4.registered_executable or explicit px4.legacy_offboard=true")
     for key in PX4_OPTIONS:
         value = px4[key]
         if type(value) not in (int, float, str) or (isinstance(value, float) and not isfinite(value)):
@@ -62,7 +75,7 @@ def commands(config_path: Path, output: Path, run_id: int, method: str, seed: in
     return terminal, adapter
 
 
-def stop_process(process) -> None:
+def stop_process(process, timeout=2) -> None:
     if process is None or process.poll() is not None:
         return
     try:
@@ -70,7 +83,7 @@ def stop_process(process) -> None:
     except ProcessLookupError:
         return
     try:
-        process.wait(timeout=2)
+        process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=2)
@@ -78,27 +91,30 @@ def stop_process(process) -> None:
 
 def launch(terminal_args, adapter_args) -> int:
     adapter = terminal = None
+    registered = adapter_args is not None and "--registered-executable" in adapter_args
+    result = 1
     try:
         if adapter_args is not None:
             adapter = subprocess.Popen(adapter_args, start_new_session=True)
         terminal = subprocess.Popen(terminal_args, start_new_session=True)
-        while terminal.poll() is None:
-            if adapter is not None and adapter.poll() is not None:
-                print("R5 PX4 adapter exited before the terminal", file=sys.stderr)
-                return 1
+        while terminal.poll() is None and (adapter is None or adapter.poll() is None):
             sleep(0.1)
-        if adapter is not None and adapter.poll() is not None:
-            print("R5 PX4 adapter exited during the trial", file=sys.stderr)
-            return 1
-        return terminal.returncode
+        if terminal.poll() is None:
+            print("R5 PX4 adapter exited before the terminal", file=sys.stderr)
+        else:
+            result = terminal.returncode
     except KeyboardInterrupt:
-        return 130
+        result = 130
     finally:
         stop_process(terminal)
-        if adapter is not None and adapter.poll() is None:
-            # Give the adapter time to observe the terminal's closure or stale command file.
+        if adapter is not None and adapter.poll() is None and not registered:
+            # Give the legacy adapter time to observe the closed command file.
             sleep(0.45)
-        stop_process(adapter)
+        stop_process(adapter, timeout=12 if registered else 2)
+    if registered and adapter.returncode != 0:
+        print("R5 PX4 adapter did not confirm release", file=sys.stderr)
+        return 1
+    return result
 
 
 def request_shutdown(*_):
@@ -113,7 +129,7 @@ def main():
     parser.add_argument("--method", choices=("pergarallynet", "kf_cv"), default="pergarallynet")
     parser.add_argument("--seed", type=int)
     parser.add_argument("--duration", type=float, default=75.0)
-    parser.add_argument("--drive", action="store_true", help="Start the configured R5 PX4 adapter")
+    parser.add_argument("--drive", action="store_true", help="Start the PX4 adapter for a SITL trial")
     args = parser.parse_args()
     if args.run_id <= 0 or not isfinite(args.duration) or args.duration <= 0:
         parser.error("run ID and finite duration must be positive")

@@ -3,11 +3,15 @@
 import argparse
 import json
 import re
+import signal
+import subprocess
+import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from time import monotonic_ns, time_ns
+from tempfile import TemporaryDirectory
+from time import monotonic_ns, sleep, time_ns
 
 from .drive_feed import DriveIntent, read_intent
 from .pose_feed import TICK_NS
@@ -163,8 +167,60 @@ def run_ros(args, limits: RoverLimits, output) -> None:
             rclpy.shutdown()
 
 
+def run_registered(args, limits: RoverLimits) -> int:
+    # The native mode only sees locally validated, bounded commands.
+    with TemporaryDirectory(prefix="perga-r5-") as directory:
+        feed = Path(directory) / "setpoint"
+        pending = feed.with_suffix(".tmp")
+        with args.log.open("x", encoding="utf-8"):
+            pass
+        stopping = False
+
+        def request_stop(*_):
+            nonlocal stopping
+            stopping = True
+
+        signal.signal(signal.SIGINT, request_stop)
+        signal.signal(signal.SIGTERM, request_stop)
+        with subprocess.Popen([
+            str(args.registered_executable), "--sitl-only", args.namespace,
+            str(args.system_id), str(args.run_id), str(feed), str(args.log),
+        ]) as mode:
+            try:
+                while not stopping and mode.poll() is None:
+                    tick = time_ns() // TICK_NS
+                    intent = read_intent(args.command_file, tick, args.run_id)
+                    if intent is None:
+                        feed.unlink(missing_ok=True)
+                    else:
+                        speed, yaw = limits.setpoint(intent)
+                        pending.write_text(f"{args.run_id} {tick} {speed} {yaw}\n", encoding="ascii")
+                        pending.replace(feed)
+                    sleep(0.025)
+                if mode.poll() is not None:
+                    return mode.returncode
+            finally:
+                feed.unlink(missing_ok=True)
+                if mode.poll() is None:
+                    feed.with_suffix(".stop").touch()
+                    # Let PX4 observe zero speed and confirm Hold before the mode exits.
+                    try:
+                        mode.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        mode.terminate()
+                        try:
+                            mode.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            mode.kill()
+                            mode.wait()
+            if mode.returncode:
+                print("Registered PX4 mode exited without confirmed release", file=sys.stderr)
+            return mode.returncode
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sitl-only", action="store_true", help="Confirm this adapter is connected to a simulator")
     parser.add_argument("--command-file", type=Path, required=True)
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--namespace", required=True, help="Dedicated ROS 2 namespace for R5")
@@ -176,8 +232,11 @@ def main():
     parser.add_argument("--location-margin-m", type=float, required=True, help="Combined position error allowance")
     parser.add_argument("--source-speed-mps", type=float, required=True, help="Upper bound on the source rover's speed")
     parser.add_argument("--log", type=Path, help="Write PX4 setpoints and mode decisions as JSONL")
+    parser.add_argument("--registered-executable", type=Path, help="Built ROS 2 registered mode executable for SITL")
     parser.add_argument("--request-offboard", action="store_true", help="Request R5 Offboard once from armed Hold")
     args = parser.parse_args()
+    if not args.sitl_only:
+        parser.error("PX4 actuation is available only for SITL testing")
     if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]*", args.namespace):
         parser.error("provide a single nonempty ROS namespace for R5")
     if args.run_id <= 0 or not 1 <= args.system_id <= 255:
@@ -186,6 +245,10 @@ def main():
               args.location_margin_m, args.source_speed_mps)
     if not all(isfinite(value) and value > 0 for value in values):
         parser.error("rover geometry, limits and allowances must be finite and positive")
+    if args.registered_executable is not None:
+        if args.log is None or args.request_offboard:
+            parser.error("registered mode requires --log and cannot request Offboard")
+        raise SystemExit(run_registered(args, RoverLimits(*values)))
     try:
         context = args.log.open("x", encoding="utf-8", buffering=1) if args.log is not None else nullcontext()
         with context as output:
