@@ -168,6 +168,53 @@ The JSON trace records send and receive events, measurement ticks, cache content
 and applied wheel commands. It uses a straight path and measures catch-up with the
 existing simulation reunion radius.
 
+### Four mission rovers and one separated rover
+
+```bash
+python -m perga64.simulate_fleet_rejoin --udp-loopback --seed 7 --crash-at 68 \
+  --trace /tmp/perga-fleet-failover.json
+```
+
+The terminal command starts the simulation. R1--R4 follow the same mission
+destination while R5 probes for replies. R5 draws one source from the current
+responders using the specified seed. Once selected, that source sends position
+updates every 5 s. The other rovers keep following the mission. In this example,
+the current source stops responding at tick 68 (6.8 s). After 15 s without a new
+measurement, R5 pauses pursuit, repeats discovery, and starts a fresh footprint
+cache and policy state for the new source. The trace includes the late packet
+from the old session and its rejection. Omit `--crash-at` to run the clean case
+or use `--offline ugv-2` to exclude a rover from discovery before the start.
+
+`--udp-loopback` sends each protocol packet through UDP sockets on the host.
+Poses and the clock are simulated. Field runs need a shared position frame,
+a common time basis, and the hardware pose and control adapters.
+
+### Measure the peer link from the Pi terminals
+
+Put the same `mesh-roster.json` on all five Pis. Replace these example
+addresses with the verified IPv4 endpoints on your mesh:
+
+```json
+{
+  "ugv-1": ["10.42.0.11", 51050],
+  "ugv-2": ["10.42.0.12", 51050],
+  "ugv-3": ["10.42.0.13", 51050],
+  "ugv-4": ["10.42.0.14", 51050],
+  "ugv-5": ["10.42.0.15", 51050]
+}
+```
+
+On each mission rover, run `respond` with its own ID. Run `probe` on R5:
+
+```bash
+python -m perga64.mesh_preflight --roster mesh-roster.json respond ugv-1
+python -m perga64.mesh_preflight --roster mesh-roster.json probe --rounds 20 > mesh-preflight.json
+```
+
+The preflight exchanges only probe and offer packets. The output contains
+the reply count and measured round-trip times for each rover, including rovers
+that never replied.
+
 ## Rendering the videos
 
 ```bash
