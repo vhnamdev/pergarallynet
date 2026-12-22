@@ -12,7 +12,9 @@ class MissionHandoff:
         self.dwell_ticks = dwell_ticks
         self.candidate = None
         self.last_sample = self.near_since = None
+        self.previous = None
         self.target = None
+        self.resume_current = None
         self.deadline = self.select_tick = self.resume_tick = None
 
     def observe(self, tick, progress, pose):
@@ -34,6 +36,7 @@ class MissionHandoff:
         self.last_sample = mark.tick
         if mark.tick - self.near_since < self.dwell_ticks:
             return False
+        self.previous = local[1]
         self.target = progress.mission
         self.deadline = tick + 100
         return True
@@ -42,7 +45,9 @@ class MissionHandoff:
         """Return a terminal result or None while waiting for hold, confirmation or mode."""
         mode = self.link.armed_mode(tick)
         local = self.link.waypoint(tick)
-        if self.resume_tick is not None and mode == MISSION and local is not None and local[1] == self.target:
+        if (self.resume_tick is not None and mode == MISSION and local is not None
+                and local[1].same_plan(self.target) and local[1].seq >= self.target.seq):
+            self.resume_current = local[1]
             return "mission_resumed"
         if tick >= self.deadline:
             if self.resume_tick is not None and mode != HOLD:

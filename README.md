@@ -440,8 +440,25 @@ fresh matching nonzero PX4 mission ID, the same waypoint count, a
 non-backward waypoint and sustained proximity to that source. It closes
 the wheel feed, waits for the adapter to release and PX4 to report armed
 Hold, sets the active waypoint and verifies it through `MISSION_CURRENT`
-before requesting Mission. The terminal ends after verifying Mission mode
-and the selected waypoint. Without keepalives, the source lease expires
+before requesting Mission. The handoff ends after the terminal verifies
+Mission mode and reads back the current item of the same plan. It reports
+`MISSION_RESUMED` with the source, R5's previous item, the active item and
+the remaining item count. The count includes the active item. With five
+waypoints already stored on R5, resuming at WP4 leaves WP4 and WP5.
+Resuming at WP5 leaves one waypoint. The background source only reports
+position and mission progress.
+
+The R5 terminal writes `waypoints.json` in the run directory. The
+dictionary keys are one-based mission item numbers. Positions come from
+R5's stored PX4 mission. The snapshot includes the plan ID, active item
+and remaining count. Items bypassed during rejoining are marked
+`skipped_on_rejoin`. A waypoint is marked `reached` when the terminal
+receives a PX4 arrival report. After handoff, the terminal continues
+reading mission telemetry and updating the file. It prints
+`MISSION_COMPLETE` when PX4 confirms completion. The final snapshot
+shows zero remaining items and stays available after the terminal exits.
+
+The beacon session ends at handoff. Without keepalives, the source lease expires
 and beacon transmission stops. Other configurations keep the manual
 handoff behavior.
 [PX4 v1.17.0 mission selection implementation](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/mavlink/mavlink_mission.cpp#L692)

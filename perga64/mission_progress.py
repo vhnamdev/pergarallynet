@@ -1,10 +1,15 @@
 """PX4 mission progress over a dedicated local MAVLink 2 connection."""
 
 import os
+import sys
 from dataclasses import dataclass
+
+from .waypoint_status import WaypointStatus
 
 MISSION = (4, 4)
 HOLD = (4, 3)
+COMPANION_SYSTEM = 254
+COMPANION_COMPONENT = 191
 MISSION_MAX_AGE_TICKS = 30
 PROGRESS_MAX_AGE_TICKS = 5
 PROGRESS_PERIOD_TICKS = 2
@@ -47,11 +52,23 @@ class MissionLink:
         if mavutil.mavlink.WIRE_PROTOCOL_VERSION != "2.0":
             raise RuntimeError("start Perga with MAVLINK20=1 to read mission IDs")
         self.mav = mavutil.mavlink
-        self.link = mavutil.mavlink_connection(endpoint, source_system=254, source_component=191)
+        self.link = mavutil.mavlink_connection(endpoint, source_system=COMPANION_SYSTEM,
+                                               source_component=COMPANION_COMPONENT)
         self.system_id = system_id
         self.last_heartbeat = -10
         self.heartbeat = None
         self.current = None
+        self.waypoint_status = None
+
+    def track_waypoints(self, path):
+        self.waypoint_status = WaypointStatus(path, self.system_id, self.mav.MAV_MISSION_TYPE_MISSION)
+
+    def publish_waypoints(self):
+        if self.waypoint_status is not None:
+            try:
+                self.waypoint_status.publish()
+            except OSError as error:
+                print(f"R5 waypoint snapshot could not be saved: {error}", file=sys.stderr)
 
     def close(self):
         self.link.close()
@@ -64,7 +81,7 @@ class MissionLink:
         for _ in range(128):
             message = self.link.recv_match(blocking=False)
             if message is None:
-                return
+                break
             if message.get_srcSystem() != self.system_id or message.get_srcComponent() != 1:
                 continue
             name = message.get_type()
@@ -72,6 +89,20 @@ class MissionLink:
                 self.heartbeat = (tick, message)
             elif name == "MISSION_CURRENT":
                 self.current = (tick, message)
+                if self.waypoint_status is not None:
+                    local = self.waypoint(tick)
+                    self.waypoint_status.observe(None if local is None else local[1],
+                                                 complete=message.mission_state == self.mav.MISSION_STATE_COMPLETE)
+            elif self.waypoint_status is not None:
+                if name in ("MISSION_COUNT", "MISSION_ITEM_INT"):
+                    if (message.target_system, message.target_component) == (COMPANION_SYSTEM, COMPANION_COMPONENT):
+                        self.waypoint_status.receive(name, message, tick, self.link.mav)
+                elif name == "MISSION_ITEM_REACHED" and (local := self.waypoint(tick)) is not None:
+                    if 0 <= message.seq < local[1].count:
+                        self.waypoint_status.reached.add(message.seq)
+        if self.waypoint_status is not None:
+            self.waypoint_status.request(tick, self.link.mav)
+            self.publish_waypoints()
 
     def armed_mode(self, tick):
         if self.heartbeat is None or tick - self.heartbeat[0] > MISSION_MAX_AGE_TICKS:

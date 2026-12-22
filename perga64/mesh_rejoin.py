@@ -24,6 +24,7 @@ RUNS = Path(__file__).parent / "runs" / "final-10init"
 KEEPALIVE_TICKS = 20
 PUBLISH_LEASE_TICKS = 60
 RECEIVE_RESERVE_NS = 20_000_000
+MISSION_MONITOR_TIMEOUT_TICKS = 100
 
 
 def cycles(duration_s):
@@ -123,6 +124,8 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
     next_discovery = next_keepalive = 0
     last_pose_tick = None
     pending_beacon = progress = None
+    if handoff is not None:
+        handoff.link.track_waypoints(ready_file.with_name("waypoints.json"))
     for tick, deadline in cycles(duration):
         if handoff is not None:
             handoff.link.poll(tick)
@@ -191,8 +194,20 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
             result = handoff.advance(tick, progress, ready_file.is_file())
             if result is not None:
                 target = handoff.target
+                if result == "mission_resumed":
+                    active = handoff.resume_current
+                    remaining = active.count - active.seq
+                    handoff.link.waypoint_status.record_handoff(handoff.previous, target, active)
+                    handoff.link.publish_waypoints()
+                    log(tick, result, source=source_id, plan_id=target.plan_id, seq=target.seq,
+                        previous_seq=handoff.previous.seq, active_seq=active.seq, count=active.count,
+                        remaining=remaining)
+                    print(f"MISSION_RESUMED source={source_id} source_item={target.seq + 1} "
+                          f"previous_item={handoff.previous.seq + 1} "
+                          f"active_item={active.seq + 1}/{active.count} remaining={remaining}", flush=True)
+                    return 0
                 log(tick, result, source=source_id, plan_id=target.plan_id, seq=target.seq)
-                return 0 if result == "mission_resumed" else 1
+                return 1
             continue
         reference_tick = last_measurement if last_measurement is not None else receiver.ack_tick
         beacon_timed_out = reference_tick is not None and tick - reference_tick >= SOURCE_TIMEOUT_TICKS
@@ -240,13 +255,35 @@ def run_follower(peer, roster, pose_path, frame_id, duration, seed, controller, 
     return 1 if handoff is not None else 0
 
 
+def monitor_mission(link, resumed, log):
+    """Keep the local snapshot live after closing the pursuit session."""
+    last_progress = time_ns() // TICK_NS
+    for tick, _ in cycles(None):
+        link.poll(tick)
+        local = link.waypoint(tick)
+        if local is not None:
+            stamp, index = local
+            if not resumed.same_plan(index):
+                log(tick, "mission_monitor_plan_changed", plan_id=index.plan_id)
+                return 1
+            last_progress = stamp
+            if link.waypoint_status.complete:
+                log(tick, "mission_complete", plan_id=index.plan_id)
+                print("MISSION_COMPLETE remaining=0", flush=True)
+                return 0
+        if tick - last_progress >= MISSION_MONITOR_TIMEOUT_TICKS:
+            log(tick, "mission_monitor_timeout", plan_id=resumed.plan_id)
+            print("R5 mission progress telemetry timed out", flush=True)
+            return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--roster", required=True, type=Path)
     parser.add_argument("--pose", required=True, type=Path, help="Local pose snapshot (JSON)")
     parser.add_argument("--frame-id", required=True)
     parser.add_argument("--log", required=True, type=Path)
-    parser.add_argument("--duration", type=float, help="Maximum runtime in seconds")
+    parser.add_argument("--duration", type=float, help="Maximum source or pursuit runtime in seconds")
     commands = parser.add_subparsers(dest="role", required=True)
     source = commands.add_parser("source")
     source.add_argument("vehicle_id", choices=MISSION_ROVERS)
@@ -300,20 +337,24 @@ def main():
         seed = seed if seed is not None else time_ns()
     mission_link = open_mission_link(args.mission_link, args.mission_system_id)
     result = 0
-    with UdpPeer(roster[vehicle]) as peer, args.log.open("x", encoding="utf-8", buffering=1) as file:
+    with args.log.open("x", encoding="utf-8", buffering=1) as file:
         def log(tick, event, **details):
             print(json.dumps({"tick": tick, "event": event, "vehicle": vehicle, **details}), file=file)
 
         log(time_ns() // TICK_NS, "terminal_started", role=args.role, frame_id=args.frame_id,
             run_id=run_id, method=method, seed=seed)
         try:
-            if controller is None:
-                run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log, mission_link)
-            else:
-                handoff = None if mission_link is None else MissionHandoff(
-                    mission_link, args.reunion_radius_m, round(args.reunion_dwell_s * 1e9 / TICK_NS))
-                result = run_follower(peer, roster, args.pose, args.frame_id, args.duration, seed, controller, log,
-                                      args.command_out, run_id, handoff, args.handoff_ready)
+            handoff = None
+            with UdpPeer(roster[vehicle]) as peer:
+                if controller is None:
+                    run_source(peer, roster, vehicle, args.pose, args.frame_id, args.duration, log, mission_link)
+                else:
+                    handoff = None if mission_link is None else MissionHandoff(
+                        mission_link, args.reunion_radius_m, round(args.reunion_dwell_s * 1e9 / TICK_NS))
+                    result = run_follower(peer, roster, args.pose, args.frame_id, args.duration, seed, controller, log,
+                                          args.command_out, run_id, handoff, args.handoff_ready)
+            if handoff is not None and handoff.resume_current is not None:
+                result = monitor_mission(mission_link, handoff.resume_current, log)
         except KeyboardInterrupt:
             pass
         finally:

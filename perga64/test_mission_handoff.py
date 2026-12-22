@@ -80,3 +80,39 @@ class MissionHandoffTests(unittest.TestCase):
             for packet in (self.progress(t, plan_id=51), self.progress(t, seq=0), self.progress(1)):
                 self.assertFalse(self.handoff.observe(t, packet, self.pose(t)))
         self.assertEqual(self.link.commands, [])
+
+    def test_source_can_advance_from_wp4_to_wp5_during_handoff(self):
+        def progress(tick, seq):
+            return MissionProgress(self.session, Footprint(tick, 0.2, 0), "field", MissionIndex(50, 5, seq))
+
+        self.link.current = (10, MissionIndex(50, 5, 1))
+        self.assertFalse(self.handoff.observe(10, progress(10, 3), self.pose(10)))
+        self.assertTrue(self.handoff.observe(15, progress(15, 3), self.pose(15)))
+        self.link.mode = HOLD
+        self.handoff.advance(16, progress(16, 3), True)
+        self.link.current = (17, MissionIndex(50, 5, 3))
+        self.handoff.advance(18, progress(18, 4), True)
+        self.assertEqual(self.link.commands, [("waypoint", 3), ("waypoint", 4)])
+        self.link.current = (19, MissionIndex(50, 5, 4))
+        self.handoff.advance(19, progress(19, 4), True)
+        self.link.mode = MISSION
+        self.assertEqual(self.handoff.advance(20, progress(20, 4), True), "mission_resumed")
+        self.assertEqual(self.handoff.previous.seq, 1)
+        self.assertEqual(self.handoff.resume_current.count - self.handoff.resume_current.seq, 1)
+
+    def test_accepts_same_plan_if_r5_advances_before_mission_readback(self):
+        def progress(tick):
+            return MissionProgress(self.session, Footprint(tick, 0.2, 0), "field", MissionIndex(50, 5, 3))
+
+        self.link.current = (10, MissionIndex(50, 5, 1))
+        self.handoff.observe(10, progress(10), self.pose(10))
+        self.assertTrue(self.handoff.observe(15, progress(15), self.pose(15)))
+        self.link.mode = HOLD
+        self.handoff.advance(16, progress(16), True)
+        self.link.current = (17, MissionIndex(50, 5, 3))
+        self.handoff.advance(17, progress(17), True)
+        self.link.mode = MISSION
+        self.link.current = (18, MissionIndex(50, 5, 4))
+        self.assertEqual(self.handoff.advance(18, progress(18), True), "mission_resumed")
+        self.assertEqual(self.handoff.target.seq, 3)
+        self.assertEqual(self.handoff.resume_current.seq, 4)

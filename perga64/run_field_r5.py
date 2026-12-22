@@ -156,7 +156,8 @@ def main():
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--method", choices=("pergarallynet", "kf_cv"), default="pergarallynet")
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--duration", type=float, default=75.0)
+    parser.add_argument("--duration", type=float, default=75.0,
+                        help="Maximum rejoining time in seconds, before mission tracking")
     parser.add_argument("--drive", action="store_true", help="Start the PX4 adapter for a SITL trial")
     args = parser.parse_args()
     if args.run_id <= 0 or not isfinite(args.duration) or args.duration <= 0:
