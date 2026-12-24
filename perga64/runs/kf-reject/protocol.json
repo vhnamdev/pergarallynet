@@ -1,0 +1,23 @@
+{
+ "locked_at_utc": "2026-12-24T07:31:53+00:00",
+ "code_sha256_16": {
+  "kf_reject.py": "efc1da3877017695"
+ },
+ "primary": {
+  "label": "kfrej",
+  "policy": "rej:2:replay:0.002:9.21:0.5"
+ },
+ "secondary": {
+  "kfrej_r03": "rej:2:replay:0.002 (same q, r as the paper's KF-CV)",
+  "kfdrop": "rej:0:none:0.002 (discard, never restart)"
+ },
+ "chosen_on": "validation seeds 1000-1023, every 7th row (618 or fewer rows x 12 cells), differential drive, highest mean reunion rate over the 12 cells with NIS fixed at 9.21; 42 configurations in two stages (stage 2 added r=0.5 and NIS 16/30 after seeing stage 1)",
+ "validation_note": "no rejecting configuration beat plain KF-CV on validation (85.73%); best was 85.40%",
+ "servo_car": "same filter settings, not retuned",
+ "test_seeds": [
+  6000,
+  6030
+ ],
+ "episodes_per_cell": 5400,
+ "analysis": "PergaRallyNet minus baseline, paired cluster bootstrap over seeds and inits (10 inits diff, 3 inits car), Holm over 12 cells"
+}

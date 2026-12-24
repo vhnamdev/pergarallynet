@@ -18,6 +18,8 @@ perga64/runs/*
 !perga64/runs/mujoco-test/
 !perga64/runs/nn-baselines/
 !perga64/runs/ablation-arch/
+!perga64/runs/kf-reject/
+!perga64/runs/ackermann-test/
 perga64/runs/final-10init/test/
 perga64/runs/mujoco-test/*
 !perga64/runs/mujoco-test/summary.*
@@ -25,6 +27,21 @@ perga64/runs/nn-baselines/*
 !perga64/runs/nn-baselines/summary.*
 perga64/runs/ablation-arch/*
 !perga64/runs/ablation-arch/summary*.txt
+perga64/runs/kf-reject/*
+!perga64/runs/kf-reject/protocol.json
+!perga64/runs/kf-reject/summary.*
+!perga64/runs/kf-reject/posthoc.txt
+!perga64/runs/kf-reject/validation/
+perga64/runs/kf-reject/validation/*
+!perga64/runs/kf-reject/validation/stage1.json
+perga64/runs/ackermann-test/*
+!perga64/runs/ackermann-test/protocol.json
+!perga64/runs/ackermann-test/L*/
+perga64/runs/ackermann-test/L*/*
+!perga64/runs/ackermann-test/L*/summary.*
+!perga64/runs/ackermann-test/full3m/
+perga64/runs/ackermann-test/full3m/*
+!perga64/runs/ackermann-test/full3m/summary.txt
 
 # Datasets, raw traces and generated outputs
 data/

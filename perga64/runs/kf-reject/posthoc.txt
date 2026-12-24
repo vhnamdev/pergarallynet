@@ -1,0 +1,68 @@
+
+== post hoc, not in protocol: 14 courses without circle, PergaRallyNet - kfrej
+post hoc: without circle, final - kfrej
+diff ideal 3 kf 98.97 rej 99.33 final 99.27 diff -0.05 [-0.36,+0.24] dt -0.46
+diff ideal 9 kf 97.98 rej 98.31 final 98.77 diff +0.45 [-0.15,+1.13] dt -0.80
+diff delay 3 kf 98.10 rej 98.75 final 98.54 diff -0.21 [-0.56,+0.16] dt -0.32
+diff delay 9 kf 96.35 rej 97.52 final 97.40 diff -0.12 [-0.82,+0.61] dt -0.57
+diff outliers 3 kf 92.82 rej 94.68 final 95.91 diff +1.23 [-0.13,+2.73] dt -1.20
+diff outliers 9 kf 93.23 rej 94.76 final 96.72 diff +1.96 [+0.26,+3.84] dt -1.49
+diff ge_loss 3 kf 94.05 rej 94.84 final 94.73 diff -0.11 [-1.87,+1.57] dt -0.77
+diff ge_loss 9 kf 84.29 rej 85.48 final 86.34 diff +0.87 [-0.56,+2.25] dt -0.75
+diff drift_50 3 kf 95.20 rej 95.52 final 95.95 diff +0.43 [-0.09,+1.04] dt -0.57
+diff drift_50 9 kf 90.85 rej 90.04 final 92.38 diff +2.34 [+1.24,+3.63] dt -1.13
+diff all 3 kf 65.24 rej 65.16 final 68.68 diff +3.52 [+0.87,+6.33] dt -2.27
+diff all 9 kf 55.24 rej 62.46 final 61.30 diff -1.16 [-4.52,+1.72] dt -0.27
+car ideal 3 kf 99.01 rej 99.37 final 99.22 diff -0.15 [-0.54,+0.26] dt -0.36
+car ideal 9 kf 97.92 rej 98.41 final 98.66 diff +0.24 [-0.40,+1.07] dt -0.55
+car delay 3 kf 98.15 rej 98.55 final 98.47 diff -0.08 [-0.42,+0.32] dt +0.02
+car delay 9 kf 96.43 rej 97.32 final 97.34 diff +0.02 [-0.75,+0.79] dt -0.44
+car outliers 3 kf 93.71 rej 94.38 final 96.17 diff +1.79 [+0.49,+3.23] dt -1.26
+car outliers 9 kf 94.01 rej 94.70 final 96.61 diff +1.90 [+0.07,+3.89] dt -1.31
+car ge_loss 3 kf 94.21 rej 94.68 final 95.05 diff +0.37 [-1.16,+1.93] dt -0.58
+car ge_loss 9 kf 84.92 rej 85.71 final 86.64 diff +0.93 [-0.71,+2.57] dt -0.42
+car drift_50 3 kf 95.85 rej 95.79 final 96.48 diff +0.69 [-0.11,+1.75] dt -0.54
+car drift_50 9 kf 90.85 rej 90.08 final 92.59 diff +2.51 [+1.22,+4.06] dt -1.01
+car all 3 kf 68.10 rej 66.27 final 68.97 diff +2.70 [-0.40,+5.87] dt -1.79
+car all 9 kf 57.86 rej 63.41 final 62.20 diff -1.22 [-4.95,+2.12] dt -0.15
+rej:0:none:0.002 beacons rejected per episode (ideal, clean)
+   circle [0.0, 0.0, 2.5]
+   double_turn [0.0, 0.0, 1.38]
+   figure_eight [0.0, 0.0, 2.12]
+   repeated_stop_go [0.0, 0.0, 1.12]
+   s_curve [0.0, 0.0, 1.5]
+   speed_burst [0.0, 0.0, 1.38]
+   stop_go [0.0, 0.0, 1.0]
+   straight [0.0, 0.0, 1.25]
+   turn_135 [0.0, 0.12, 1.38]
+   turn_45 [0.0, 0.0, 1.25]
+   turn_90_early [0.0, 0.0, 1.75]
+   turn_90_late [0.0, 0.12, 2.12]
+   turn_90_mid [0.0, 0.0, 1.75]
+   u_turn [0.0, 0.25, 1.38]
+   zigzag [0.0, 0.0, 1.0]
+rej:2:replay:0.002:9.21:0.5 beacons rejected per episode (ideal, clean)
+   circle [0.0, 0.0, 0.12]
+   double_turn [0.0, 0.0, 0.12]
+   figure_eight [0.0, 0.0, 0.38]
+   repeated_stop_go [0.0, 0.0, 0.12]
+   s_curve [0.0, 0.0, 0.12]
+   speed_burst [0.0, 0.0, 0.25]
+   stop_go [0.0, 0.0, 0.12]
+   straight [0.0, 0.0, 0.12]
+   turn_135 [0.0, 0.0, 0.12]
+   turn_45 [0.0, 0.0, 0.12]
+   turn_90_early [0.0, 0.0, 0.0]
+   turn_90_late [0.0, 0.0, 0.25]
+   turn_90_mid [0.0, 0.0, 0.0]
+   u_turn [0.0, 0.0, 0.25]
+   zigzag [0.0, 0.0, 0.0]
+== circle only, validation, KF settings
+('rej:0:none:0.002:inf', 'ideal', 3, np.float64(96.18055555555556)) 288
+('rej:0:none:0.002:inf', 'outliers', 3, np.float64(93.40277777777779)) 288
+('rej:0:none:0.002:inf:0.5', 'ideal', 3, np.float64(78.81944444444444)) 288
+('rej:0:none:0.002:inf:0.5', 'outliers', 3, np.float64(76.38888888888889)) 288
+('rej:2:replay:0.002:9.21:0.5', 'ideal', 3, np.float64(78.81944444444444)) 288
+('rej:2:replay:0.002:9.21:0.5', 'outliers', 3, np.float64(73.95833333333334)) 288
+('rej:2:replay:0.002', 'ideal', 3, np.float64(95.83333333333334)) 288
+('rej:2:replay:0.002', 'outliers', 3, np.float64(87.5)) 288

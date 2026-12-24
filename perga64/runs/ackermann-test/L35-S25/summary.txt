@@ -1,0 +1,31 @@
+1800 episodes per cell, inits [1, 2, 3]
+reunion rate % / mean bounded time s
+cell               velocity_2              pn             imm           kf_cv            lstm       kalmannet           final          oracle      diff_kf_cv      diff_final
+ideal/3m                                         99.00/ 32.7s    98.56/ 32.5s                                    98.93/ 31.9s                    98.72/ 31.4s    99.00/ 30.9s
+ideal/9m                                         97.83/ 44.1s    98.06/ 43.5s                                    98.59/ 42.8s                    98.33/ 42.9s    98.81/ 42.2s
+outliers/3m                                      91.94/ 36.9s    94.89/ 36.1s                                    96.59/ 35.1s                    94.83/ 35.3s    96.52/ 34.2s
+outliers/9m                                      90.67/ 48.3s    94.22/ 46.7s                                    96.78/ 44.9s                    94.06/ 46.2s    97.24/ 44.3s
+all/3m                                           74.22/ 45.8s    78.00/ 43.7s                                    75.63/ 44.4s                    76.44/ 43.5s    75.26/ 43.8s
+all/9m                                           63.33/ 55.6s    64.00/ 54.5s                                    65.33/ 53.9s                    60.89/ 55.1s    64.67/ 53.7s
+
+PergaRallyNet on the servo car minus:
+imm:ideal/3m               -0.07 pp [-0.74,+0.67] p_holm=0.7457  -0.83 s [-1.36,-0.37]
+kf_cv:ideal/3m             +0.37 pp [-0.15,+0.96] p_holm=0.2856  -0.63 s [-1.03,-0.26]
+diff_final:ideal/3m        -0.07 pp [-0.46,+0.28] p_holm=1.0000  +1.00 s [+0.52,+1.54]
+imm:ideal/9m               +0.76 pp [-0.35,+2.15] p_holm=0.4444  -1.27 s [-2.10,-0.60]
+kf_cv:ideal/9m             +0.54 pp [-0.00,+1.09] p_holm=0.1465  -0.67 s [-1.08,-0.35]
+diff_final:ideal/9m        -0.22 pp [-0.76,+0.44] p_holm=1.0000  +0.58 s [-0.02,+1.20]
+imm:outliers/3m            +4.65 pp [+1.96,+8.02] p_holm=0.0006  -1.80 s [-2.61,-1.07]
+kf_cv:outliers/3m          +1.70 pp [+0.44,+3.17] p_holm=0.0264  -0.96 s [-1.49,-0.43]
+diff_final:outliers/3m     +0.07 pp [-0.57,+0.70] p_holm=1.0000  +0.95 s [+0.41,+1.50]
+imm:outliers/9m            +6.11 pp [+1.50,+11.63] p_holm=0.0050  -3.42 s [-4.86,-2.28]
+kf_cv:outliers/9m          +2.56 pp [-0.15,+6.30] p_holm=0.1556  -1.81 s [-3.14,-0.89]
+diff_final:outliers/9m     -0.46 pp [-0.98,+0.09] p_holm=1.0000  +0.59 s [+0.01,+1.24]
+imm:all/3m                 +1.41 pp [-3.41,+8.37] p_holm=0.7457  -1.46 s [-5.25,+1.45]
+kf_cv:all/3m               -2.37 pp [-5.19,+0.30] p_holm=0.9629  +0.71 s [-0.57,+2.21]
+diff_final:all/3m          +0.37 pp [-1.26,+2.44] p_holm=1.0000  +0.60 s [-0.57,+1.62]
+imm:all/9m                 +2.00 pp [-3.56,+6.96] p_holm=0.6806  -1.67 s [-2.65,-0.71]
+kf_cv:all/9m               +1.33 pp [-1.19,+4.59] p_holm=0.3344  -0.57 s [-1.17,-0.01]
+diff_final:all/9m          +0.67 pp [-2.96,+3.33] p_holm=1.0000  +0.24 s [-0.45,+1.00]
+wins vs imm: 5/6; not won: ['imm:ideal/3m']
+wins vs kf_cv: 5/6; not won: ['kf_cv:all/3m']

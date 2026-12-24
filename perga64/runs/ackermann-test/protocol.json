@@ -1,0 +1,42 @@
+{
+ "locked_at_utc": "2026-12-24T03:23:46",
+ "code_sha256_16": {
+  "ackermann.py": "d17e488db07f0d92"
+ },
+ "car": {
+  "wheelbase_m": 0.3,
+  "max_steer_deg": 30,
+  "servo_deg_s": 200,
+  "reverse_mps": 0.3,
+  "gear_change_m": 0.15,
+  "note": "assumed values, real car not measured"
+ },
+ "projection": "turn",
+ "score": "path",
+ "chosen_on": "validation seeds 1000-1023 (393 rows, init 1); the four projection/score variants differed by <=1.0 pp",
+ "weights": "runs/final-10init, unchanged, inits 1-3",
+ "test_seeds": [
+  6000,
+  6030
+ ],
+ "episodes_per_cell": 5400,
+ "baselines": [
+  "kf_cv",
+  "imm",
+  "oracle"
+ ],
+ "sensitivity": "wheelbase 0.25/0.35 m x steer 25/35 deg, every 3rd episode (1800), ideal/outliers/all",
+ "amendment": {
+  "date": "2026-12-24",
+  "baselines_added": [
+   "velocity_2",
+   "pn",
+   "lstm",
+   "kalmannet"
+  ],
+  "note": "Added at Nam's request after the lock, while the first test cells were running. No parameter was tuned on test; car code and settings unchanged (same ackermann.py hash). lstm and kalmannet: 3 inits, unchanged weights. The LSTM command only passes through the feasibility projection; no selector.",
+  "analysis": "paired cluster bootstrap over seeds and PergaRallyNet inits, 40000 draws, Holm over 12 cells per baseline; lstm and kalmannet are averaged over their 3 inits, which are not resampled",
+  "pn_speedup": "PN was run with a batched loop; identical to the per-episode loop on 284 validation episodes",
+  "full3m": "ideal and all at +3 m rerun on all 30 seeds for the four geometries, decided after seeing the 10-seed sensitivity result; both are reported"
+ }
+}

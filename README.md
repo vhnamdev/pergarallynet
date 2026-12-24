@@ -43,11 +43,22 @@ Locked test on new episode seeds 6000–6029 that were never used for training, 
 - **Other neural networks.** Two learned baselines were trained on the same data and mismatch factors (3 initializations each): an end-to-end 2-layer LSTM policy (hidden 64) on the same 20 features, and KalmanNet (a GRU-learned Kalman gain on the constant-velocity model) driving the same intercept + pure-pursuit tracker. PergaRallyNet beats the LSTM in 12/12 cells (11 significant, 1.5–2.6 s faster) and KalmanNet in 12/12 cells (all significant, 0.9–3.2 s faster). Neither baseline beats KF-CV: KalmanNet forecasts about 38 % better than KF-CV but still rejoins less often, because a better forecast alone does not fix the command.
 - In **MuJoCo physics** (wheel friction, torque-limited servos, caster wheel, encoder and gyro only; no retraining) the model still beats KF-CV in 9 of 10 cells and IMM in 10 of 10.
 
+- **Kalman filter that rejects suspicious beacons.** A stronger classical baseline discards any beacon whose NIS exceeds the same 9.21 threshold and restarts the filter after two rejections in a row (restart mode and measurement noise chosen on validation seeds). PergaRallyNet is better in 11 of 12 cells (8 significant) and ties in the hardest cell (all factors, +9 m: −0.24 pp, 95 % CI [−3.36, +2.55]). A post-hoc check without the circle path shows that the two are close under ideal, delay and burst-loss conditions; PergaRallyNet keeps a clear lead under outliers and odometry drift.
+
+### Servo-steered (Ackermann) car
+
+The target robot steers its two front wheels with a servo instead of turning in place. The same trained weights (no retraining) were run on a kinematic bicycle model with a 0.30 m wheelbase, a 30° steering limit and a 200 °/s servo. The policies still output two wheel speeds; they are read as a (speed, turn-rate) request, projected onto what the car can do, and the geometric command plans forward, reverse or reverse-then-forward manoeuvres. The low-level controller turns (v, ω) into a steering angle.
+
+- On the locked test (3 initializations, 5,400 episodes per cell) PergaRallyNet has a higher reunion rate than all six baselines (two-mark geometry, PN, KF-CV, IMM, LSTM, KalmanNet, all on the same car) in 12 of 12 cells. Significant after Holm correction: 12/12 against geometry, PN, LSTM and KalmanNet, 8/12 against KF-CV and 6/12 against IMM.
+- Its reunion rate stays within −0.14 to +0.81 pp of the differential-drive robot.
+- Four other car sizes (wheelbase 0.25/0.35 m, steering limit 25/35°) give nearly the same results. The one unstable cell is all factors at +3 m against KF-CV, where the difference is close to zero.
+- Against the beacon-rejecting Kalman filter on the car: better in 11 of 12 cells (6 significant), tie at all factors +9 m (0.00 pp).
+
 <p align="center">
   <img src="docs/figures/pergarallynet-gains-en.png" width="820" alt="Reunion-rate gain over KF-CV">
 </p>
 
-Full numbers: [`perga64/runs/final-10init/summary.txt`](perga64/runs/final-10init/summary.txt) (locked test), [`perga64/runs/nn-baselines/summary.txt`](perga64/runs/nn-baselines/summary.txt) (LSTM and KalmanNet), [`perga64/runs/ablation-arch/`](perga64/runs/ablation-arch/) (depth and GRU ablations) and [`perga64/runs/mujoco-test/summary.txt`](perga64/runs/mujoco-test/summary.txt) (MuJoCo). The locked protocol, including code hashes, is in [`protocol.json`](perga64/runs/final-10init/protocol.json).
+Full numbers: [`perga64/runs/final-10init/summary.txt`](perga64/runs/final-10init/summary.txt) (locked test), [`perga64/runs/nn-baselines/summary.txt`](perga64/runs/nn-baselines/summary.txt) (LSTM and KalmanNet), [`perga64/runs/ablation-arch/`](perga64/runs/ablation-arch/) (depth and GRU ablations) [`perga64/runs/mujoco-test/summary.txt`](perga64/runs/mujoco-test/summary.txt) (MuJoCo), [`perga64/runs/kf-reject/summary.txt`](perga64/runs/kf-reject/summary.txt) (beacon-rejecting Kalman filter, both vehicles) and [`perga64/runs/ackermann-test/L30-S30/summary.txt`](perga64/runs/ackermann-test/L30-S30/summary.txt) (servo car; other car sizes in sibling folders). The locked protocol, including code hashes, is in [`protocol.json`](perga64/runs/final-10init/protocol.json).
 
 ## Simulation videos: 16 group-motion cases
 
@@ -87,13 +98,19 @@ perga64/                      simulator, models, training, baselines and evaluat
   evaluate_mujoco.py            the same evaluation in MuJoCo
   nn_baselines.py               LSTM end-to-end policy and KalmanNet baselines (train + test)
   model_variants.py             depth / GRU / no-Kalman-input variants for the ablations
+  kf_reject.py                  Kalman baseline that discards beacons failing the NIS test
+  ackermann.py                  servo-steered car: bicycle model, car-aware geometric command and selector
+  ackermann_classic.py, ackermann_nn.py   the other baselines on the servo car
   analyze_final.py, analyze_mujoco.py   paired bootstrap analysis
   analyze_nn_baselines.py, analyze_depth_nokf.py   analysis of the network baselines and depth ablation
+  analyze_kf_reject.py, analyze_ackermann.py         analysis of the Kalman-rejection and servo-car tests
   test_*.py                     unit tests
   runs/final-10init/            trained weights (10 initializations) and locked-test summary
   runs/mujoco-test/             MuJoCo test summary
   runs/nn-baselines/            LSTM / KalmanNet test summary
   runs/ablation-arch/           architecture ablation summaries
+  runs/kf-reject/               beacon-rejecting Kalman filter: protocol, validation choice, summaries
+  runs/ackermann-test/          servo-car test: protocol and summaries for five car sizes
 video/mujoco-src/             scripts that trace MuJoCo episodes and render the videos
 video/topdown-src/            top-down 2D episode renderer
 tools/figures/                script for the architecture and gains figures
@@ -145,6 +162,24 @@ python -B -m perga64.nn_baselines train-kalmannet --seed 1 --out perga64/runs/nn
 python -B -m perga64.nn_baselines test --root perga64/runs/nn-baselines --inits 1 2 3
 python -B -m perga64.analyze_nn_baselines   # expects the final-model test CSVs in perga64/runs/final-10init/test
 ```
+
+Beacon-rejecting Kalman filter and servo car (the test CSVs are written to `--out`):
+
+```bash
+# Kalman filter that rejects beacons with NIS > 9.21 and restarts after 2 rejections
+python -B -m perga64.kf_reject tune --out kfrej-validation.json
+python -B -m perga64.kf_reject run --out perga64/runs/kf-reject/test/diff --vehicle diff \
+    --seeds 6000 6030 --policies kfrej=rej:2:replay:0.002:9.21:0.5
+python -B -m perga64.analyze_kf_reject
+
+# Servo car (assumed size: 0.30 m wheelbase, 30 deg steering, 200 deg/s servo), weights unchanged
+python -B -m perga64.ackermann --out runs-new/car --seeds 6000 6030
+python -B -m perga64.ackermann_classic --out runs-new/car
+python -B -m perga64.ackermann_nn --out runs-new/car       # needs LSTM / KalmanNet weights from nn_baselines
+python -B -m perga64.analyze_ackermann --dir runs-new/car
+```
+
+The exact policy strings and settings used for the reported numbers are in each `protocol.json`.
 
 Replace `evaluate_realism` with `evaluate_mujoco` to run the same test in MuJoCo (set `MUJOCO_GL=egl` on a headless machine). The raw per-episode CSV files of the locked test (about 200 MB) are not stored in the repository; step 3 regenerates them.
 
